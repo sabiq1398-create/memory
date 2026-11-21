@@ -177,7 +177,16 @@ img { display: block; max-width: 100%; }
 .lamp-shade { fill: #496958; stroke: #638370; stroke-width: 1.5; transition: fill .35s ease, stroke .35s ease; }
 .lamp-shade-hi { fill: none; stroke: #7d9c88; stroke-width: 2.5; stroke-linecap: round; opacity: .7; }
 .lamp-face { fill: none; stroke: #d7e6da; stroke-width: 3; stroke-linecap: round; transition: stroke .35s ease; }
-.lamp-face circle { fill: #d7e6da; stroke: none; opacity: .42; transition: fill .35s ease; }
+.lamp-face .lamp-cheek { fill: #d7e6da; stroke: none; opacity: .42; transition: fill .35s ease; }
+.lamp-face-awake { display: none; transform-box: fill-box; transform-origin: 50% 55%; }
+.lamp-eye { fill: #d7e6da; stroke: none; transition: fill .35s ease; }
+.lamp-gate.is-lit .lamp-face-sleep { display: none; }
+.lamp-gate.is-lit .lamp-face-awake { display: block; animation: lamp-face-in .4s cubic-bezier(.2, .8, .2, 1); }
+.lamp-gate.is-lit .lamp-eye { fill: #7a5a36; }
+@keyframes lamp-face-in {
+  from { opacity: 0; transform: scale(.82); }
+  to { opacity: 1; transform: scale(1); }
+}
 .lamp-rays { fill: none; stroke: #f6cf8d; stroke-width: 3; stroke-linecap: round; opacity: 0; transition: opacity .35s ease; }
 .lamp-action {
   display: inline-flex; align-items: center; gap: 7px; padding: 10px 15px;
@@ -197,7 +206,7 @@ img { display: block; max-width: 100%; }
 .lamp-gate.is-lit .lamp-shade { fill: #f3dcae; stroke: #ffe6b6; }
 .lamp-gate.is-lit .lamp-shade-hi { stroke: #fff0c9; }
 .lamp-gate.is-lit .lamp-face { stroke: #7a5a36; }
-.lamp-gate.is-lit .lamp-face circle { fill: #e6a27f; opacity: .7; }
+.lamp-gate.is-lit .lamp-face .lamp-cheek { fill: #e6a27f; opacity: .7; }
 .lamp-gate.is-lit .lamp-base { fill: #6f5a42; stroke: #8e7556; }
 .lamp-gate.is-lit .lamp-stem { fill: #7c654b; }
 .lamp-gate.is-lit .lamp-shadow { fill: rgba(120, 90, 50, .25); }
@@ -653,7 +662,7 @@ img { display: block; max-width: 100%; }
     transition-duration: .01ms !important;
     transition-delay: 0s !important;
   }
-  .brand-mark, .brand-word, .lamp-brand { animation: none; }
+  .brand-mark, .brand-word, .lamp-brand, .lamp-face-awake { animation: none; }
   .welcome-copy .eyebrow, .welcome-copy h1, .welcome-copy p, #welcome-name, .wave,
   .welcome-art, .art-sun, .art-sparkle, .art-frame, .frame-front > span {
     animation: none;

@@ -52,10 +52,11 @@ const APP_UPDATE_FILES = [
   './style.css',
   './app.js',
   './manifest.json',
-  './assets/memori-icon.svg',
-  './assets/memori-icon-maskable.svg',
-  './assets/memori-icon-192.png',
-  './assets/memori-icon-512.png',
+  './assets/nahla-icon.svg',
+  './assets/nahla-icon-maskable.svg',
+  './assets/nahla-icon-192.png',
+  './assets/nahla-icon-512.png',
+  './assets/nahla-icon-maskable-512.png',
 ];
 let serviceWorkerRegistration = null;
 let waitingServiceWorker = null;
@@ -2091,10 +2092,11 @@ const setAuthStatus = (message = '', type = '') => {
 
 const renderAuthMode = () => {
   const isSignup = authMode === 'signup';
+  $('auth-eyebrow').textContent = isSignup ? 'SELAMAT DATANG' : 'SELAMAT DATANG KEMBALI';
   $('auth-heading').textContent = isSignup ? 'Buat akun Memori' : 'Masuk ke Memori';
   $('auth-description').textContent = isSignup
-    ? 'Buat akun pengguna untuk mulai menyimpan cerita.'
-    : 'Masuk untuk membuka kembali cerita favoritmu.';
+    ? 'Mulai simpan cerita dan kenanganmu.'
+    : 'Buka kembali cerita dan kenanganmu.';
   $('auth-submit').innerHTML = isSignup
     ? 'Buat akun pengguna <span>→</span>'
     : 'Masuk ke akun <span>→</span>';
