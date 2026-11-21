@@ -477,6 +477,18 @@ if (lampToggle) {
   lampToggle.addEventListener('pointercancel', (event) => endLampPull(event, true));
 }
 
+// =========================================
+// BACK NAVIGATION
+// =========================================
+const APP_HISTORY_KEY = 'memoriView';
+const isAppVisible = () => !$('app-section').classList.contains('hidden');
+// Keep one in-app entry so Back closes UI before leaving the app.
+const ensureAppGuard = () => {
+  if (!isAppVisible()) return;
+  if (history.state?.[APP_HISTORY_KEY] === 'app') return;
+  history.pushState({ [APP_HISTORY_KEY]: 'app' }, '');
+};
+
 const showAuth = () => {
   state.user = null;
   clearInterval(state.heartbeat);
@@ -513,6 +525,7 @@ const activateSession = async (authUser, expectedRole = null) => {
   state.user.active_device_info = getDeviceInfo();
   $('auth-section').classList.add('hidden');
   $('app-section').classList.remove('hidden');
+  ensureAppGuard();
   loadProfileUI();
   await loadMemories();
   await logActivity('app_open');
@@ -567,6 +580,7 @@ const openProfileModal = (profile) => {
     $('profile-device').textContent = details.active_device_info || getDeviceInfo();
     $('profile-joined').textContent = details.created_at ? fmtDate(details.created_at) : '-';
   }
+  ensureAppGuard();
   $('profile-modal').classList.remove('hidden');
 };
 
@@ -1008,6 +1022,7 @@ const openMemoryModal = (id, photoIndex = 0) => {
     $('memory-contact-actions').classList.add('hidden');
   }
   $('memory-view-date').textContent = fmtDateTime(m.created_at);
+  ensureAppGuard();
   $('memory-modal').classList.remove('hidden');
 };
 
@@ -1036,6 +1051,7 @@ const openMemoryEditModal = (id) => {
   $('memory-edit-status').className = 'status';
   $('memory-edit-status').textContent = '';
   updateMemoryEditMode();
+  ensureAppGuard();
   $('memory-edit-modal').classList.remove('hidden');
 };
 
@@ -1787,6 +1803,7 @@ const switchTab = (name) => {
   if (name === 'gallery') renderMemories();
   if (name === 'upload') fillUploadGallerySelect();
   if (name === 'admin') loadAdminData();
+  ensureAppGuard();
 };
 
 document.querySelector('.tabs').addEventListener('click', (event) => {
@@ -1875,6 +1892,7 @@ const loadUsersTable = async () => {
       $('edit-profile-bio').value = profile.bio || '';
       $('profile-edit-status').className = 'status';
       $('profile-edit-status').textContent = '';
+      ensureAppGuard();
       $('profile-edit-modal').classList.remove('hidden');
     });
   });
@@ -2250,6 +2268,25 @@ $('profile-edit-form').addEventListener('submit', async (e) => {
 // =========================================
 // INIT
 // =========================================
+window.addEventListener('popstate', () => {
+  if (!isAppVisible()) return;
+
+  const openModal = $$('.modal').reverse().find(modal => !modal.classList.contains('hidden'));
+  if (openModal) {
+    openModal.classList.add('hidden');
+    ensureAppGuard();
+    return;
+  }
+
+  const activeTab = document.querySelector('.tab-btn.active');
+  if (activeTab && activeTab.dataset.tab !== 'gallery') {
+    switchTab('gallery');
+    return;
+  }
+
+  toast('Tekan kembali sekali lagi untuk keluar.', 'info', 2400);
+});
+
 setupAppUpdates();
 renderAuthMode();
 bootstrap();
