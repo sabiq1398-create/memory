@@ -1,4 +1,4 @@
-# Memori
+# NAHLA
 
 Album foto berbasis web dengan autentikasi Supabase, role pengguna dan administrator, pengelolaan memori khusus admin, serta dukungan PWA.
 

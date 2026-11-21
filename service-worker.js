@@ -1,4 +1,4 @@
-const CACHE_NAME = 'memori-shell-v4';
+const CACHE_NAME = 'memori-shell-v5';
 const APP_SHELL = [
   './',
   './index.html',
@@ -56,7 +56,7 @@ self.addEventListener('fetch', event => {
         } catch {
           const cachedPage = await caches.match('./index.html');
           if (cachedPage) return cachedPage;
-          return new Response('Memori sedang offline. Hubungkan ke internet lalu coba lagi.', {
+          return new Response('NAHLA sedang offline. Hubungkan ke internet lalu coba lagi.', {
             status: 503,
             headers: { 'Content-Type': 'text/plain; charset=utf-8' },
           });

@@ -1,4 +1,4 @@
--- Memori schema, authentication, and access policies.
+-- NAHLA schema, authentication, and access policies.
 -- Run in the Supabase SQL Editor. Existing memory/user IDs are preserved.
 
 CREATE TABLE IF NOT EXISTS public.users (

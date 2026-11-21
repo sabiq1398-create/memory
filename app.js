@@ -2093,7 +2093,7 @@ const setAuthStatus = (message = '', type = '') => {
 const renderAuthMode = () => {
   const isSignup = authMode === 'signup';
   $('auth-eyebrow').textContent = isSignup ? 'SELAMAT DATANG' : 'SELAMAT DATANG KEMBALI';
-  $('auth-heading').textContent = isSignup ? 'Buat akun Memori' : 'Masuk ke Memori';
+  $('auth-heading').textContent = isSignup ? 'Buat akun NAHLA' : 'Masuk ke NAHLA';
   $('auth-description').textContent = isSignup
     ? 'Mulai simpan cerita dan kenanganmu.'
     : 'Buka kembali cerita dan kenanganmu.';
