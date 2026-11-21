@@ -48,13 +48,30 @@ img { display: block; max-width: 100%; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Brand and authentication */
-.brand {
-  display: inline-flex; align-items: center; gap: 10px;
-  color: var(--ink); text-decoration: none; font: 800 21px "Manrope", sans-serif;
-  letter-spacing: -.07em;
+.brand { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); text-decoration: none; }
+.brand-mark {
+  display: block; width: 36px; height: 36px; object-fit: contain;
+  filter: drop-shadow(0 1px 1px rgba(54, 40, 47, .1));
+  animation: brand-in .7s cubic-bezier(.2, .8, .2, 1) both, brand-mark-float 6.2s ease-in-out infinite;
 }
-.brand-icon { display: block; flex: 0 0 34px; width: 34px; height: 34px; }
-.brand-period { color: var(--orange); }
+.brand-word {
+  display: block; width: auto; height: 17px;
+  filter: drop-shadow(0 1px 1px rgba(54, 40, 47, .08));
+  animation: brand-in .75s .12s cubic-bezier(.2, .8, .2, 1) both, brand-word-float 7.4s .35s ease-in-out infinite;
+}
+@keyframes brand-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes brand-mark-float {
+  0%, 100% { translate: 0 0; rotate: 0deg; scale: 1; }
+  35% { translate: 0 -3px; rotate: -2.5deg; scale: 1.02; }
+  70% { translate: 0 -1px; rotate: 1.5deg; scale: 1; }
+}
+@keyframes brand-word-float {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 2px -2.5px; }
+}
 .auth-shell { position: relative; min-height: 100vh; display: grid; grid-template-columns: minmax(320px, .92fr) 1.08fr; }
 .auth-shell::before {
   content: ""; position: absolute; inset: 0; z-index: 3; opacity: 0; pointer-events: none;
@@ -82,8 +99,9 @@ img { display: block; max-width: 100%; }
   background: #315d49; color: white;
 }
 .auth-aside .brand { position: relative; z-index: 4; }
-.brand-light { color: white; }
-.brand-light .brand-icon { border-radius: 12px; }
+.lamp-gate .auth-aside .brand { visibility: hidden; }
+.brand-light .brand-mark,
+.brand-light .brand-word { filter: brightness(0) invert(1) drop-shadow(0 2px 5px rgba(0, 0, 0, .24)); }
 .auth-aside-note { position: relative; z-index: 4; color: #d3e1d7; font-size: 13px; }
 .note-dot { display: inline-block; width: 7px; height: 7px; margin: 0 8px 1px 0; border-radius: 50%; background: #e8b283; }
 .auth-decoration { position: absolute; border: 1px solid rgba(255,255,255,.11); border-radius: 50%; }
@@ -102,6 +120,28 @@ img { display: block; max-width: 100%; }
 }
 .lamp-gate .lamp-stage { display: flex; }
 .lamp-gate.is-lit .lamp-stage { left: 23%; }
+.lamp-brand {
+  position: absolute; left: 50%; bottom: calc(100% + 6px);
+  display: inline-flex; align-items: center; justify-content: center; gap: clamp(9px, 1.1vw, 13px);
+  transform: translateX(-50%);
+  transform-origin: 50% 100%;
+  pointer-events: none;
+  animation: lamp-sign-float 6.8s ease-in-out infinite;
+  transition: opacity .35s ease, visibility 0s .35s;
+}
+.lamp-brand-mark {
+  display: block; width: auto; height: clamp(48px, 7vh, 64px);
+  filter: brightness(0) invert(1) drop-shadow(0 7px 16px rgba(0, 0, 0, .42));
+}
+.lamp-brand-word {
+  display: block; width: auto; height: clamp(15px, 2.2vh, 20px);
+  filter: brightness(0) invert(1) drop-shadow(0 5px 12px rgba(0, 0, 0, .36));
+}
+@keyframes lamp-sign-float {
+  0%, 100% { translate: 0 0; rotate: 0deg; }
+  40% { translate: 0 -4px; rotate: -.8deg; }
+  70% { translate: 0 -1px; rotate: .5deg; }
+}
 .lamp-toggle {
   position: relative; display: inline-flex; flex-direction: column; align-items: center; gap: 14px;
   padding: 0; border: 0; background: none; color: inherit; cursor: pointer;
@@ -532,6 +572,7 @@ img { display: block; max-width: 100%; }
   .lamp-svg { width: clamp(150px, 52vw, 196px); }
   .lamp-stage { padding: 22px 12px; }
   .lamp-gate .auth-mobile-brand { display: none; }
+  .lamp-gate.is-lit .lamp-brand { opacity: 0; visibility: hidden; }
   .lamp-gate.is-lit .auth-main { padding-top: 232px; }
   .lamp-gate.is-lit .lamp-stage { top: 16px; left: 50%; transform: translateX(-50%); padding: 8px 12px; }
   .lamp-gate.is-lit .lamp-svg { width: 118px; }
@@ -546,8 +587,9 @@ img { display: block; max-width: 100%; }
   }
   .auth-copyright { right: 0; bottom: 20px; left: 0; text-align: center; }
   .navbar { height: 62px; padding: 0 17px; }
-  .brand { gap: 8px; font-size: 19px; }
-  .brand-icon { flex-basis: 31px; width: 31px; height: 31px; }
+  .brand { gap: 8px; }
+  .brand-mark { width: 32px; height: 32px; }
+  .brand-word { height: 14px; }
   .nav-right { gap: 9px; }
   .nav-profile { max-width: 38px; }
   .nav-profile span { display: none; }
@@ -606,11 +648,12 @@ img { display: block; max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .lamp-svg { animation: none; }
-  .lamp-halo, .lamp-action, .lamp-caption, .lamp-svg, .lamp-gate .lamp-stage,
+  .lamp-halo, .lamp-action, .lamp-caption, .lamp-svg, .lamp-brand, .lamp-gate .lamp-stage,
   .lamp-gate.is-lit .auth-content, .auth-shell::before, .auth-shell::after {
     transition-duration: .01ms !important;
     transition-delay: 0s !important;
   }
+  .brand-mark, .brand-word, .lamp-brand { animation: none; }
   .welcome-copy .eyebrow, .welcome-copy h1, .welcome-copy p, #welcome-name, .wave,
   .welcome-art, .art-sun, .art-sparkle, .art-frame, .frame-front > span {
     animation: none;

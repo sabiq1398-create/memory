@@ -1,4 +1,4 @@
-const CACHE_NAME = 'memori-shell-v1';
+const CACHE_NAME = 'memori-shell-v3';
 const APP_SHELL = [
   './',
   './index.html',
@@ -9,6 +9,8 @@ const APP_SHELL = [
   './assets/memori-icon-maskable.svg',
   './assets/memori-icon-192.png',
   './assets/memori-icon-512.png',
+  './assets/nahla-mark.png',
+  './assets/nahla-word.png',
 ];
 
 self.addEventListener('install', event => {
