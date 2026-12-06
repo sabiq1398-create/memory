@@ -6,11 +6,17 @@
   "type": "module",
   "scripts": {
     "dev": "node server.js",
-    "start": "node server.js",
-    "build": "node --check server.js && node --check app.js && node --check service-worker.js",
-    "lint": "node --check server.js && node --check app.js && node --check service-worker.js"
+    "start": "NODE_ENV=production node server.js",
+    "build": "vite build",
+    "lint": "eslint firestore.rules && tsc --noEmit"
   },
   "dependencies": {
-    "express": "^5.3.0"
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "eslint": "^10.16.0",
+    "express": "^5.3.0",
+    "firebase": "^13.4.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "xlsx": "^0.18.5"
   }
 }

@@ -1,0 +1,160 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Account and private profile data for a NAHLA user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 320 },
+        "full_name": { "type": "string", "maxLength": 120 },
+        "avatar_url": { "type": "string", "maxLength": 1000 },
+        "role": { "type": "string", "enum": ["admin", "user"] },
+        "active_device_id": { "type": "string", "maxLength": 128 },
+        "active_device_info": { "type": "string", "maxLength": 200 },
+        "last_active_at": { "type": "string", "format": "date-time" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "address": { "type": "string", "maxLength": 500 },
+        "instagram": { "type": "string", "maxLength": 200 },
+        "whatsapp": { "type": "string", "maxLength": 50 },
+        "bio": { "type": "string", "maxLength": 1000 }
+      },
+      "required": ["uid", "email", "role", "last_active_at", "created_at"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Non-PII display profile visible to signed-in members.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "full_name": { "type": "string", "maxLength": 120 },
+        "avatar_url": { "type": "string", "maxLength": 1000 },
+        "visibility": { "type": "string", "enum": ["members"] },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "visibility", "updated_at"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Server-verified administrator RBAC marker.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "granted_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "granted_by", "created_at"]
+    },
+    "Gallery": {
+      "title": "Gallery",
+      "description": "Gallery tab metadata.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "slug": { "type": "string", "maxLength": 60 },
+        "sort_order": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["members"] },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "sort_order", "visibility", "created_by", "created_at"]
+    },
+    "Memory": {
+      "title": "Memory",
+      "description": "Album or individual biodata memory card.",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "image_url": { "type": "string", "minLength": 1, "maxLength": 200000 },
+        "caption": { "type": "string", "maxLength": 1000 },
+        "name": { "type": "string", "maxLength": 150 },
+        "birth_info": { "type": "string", "maxLength": 150 },
+        "full_address": { "type": "string", "maxLength": 500 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "address": { "type": "string", "maxLength": 500 },
+        "instagram": { "type": "string", "maxLength": 200 },
+        "whatsapp": { "type": "string", "maxLength": 50 },
+        "bio": { "type": "string", "maxLength": 1000 },
+        "memory_type": { "type": "string", "enum": ["individu", "bersama"] },
+        "gallery_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "photo_count": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["members"] },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "image_url", "memory_type", "gallery_id", "photo_count", "visibility", "created_at", "updated_at"]
+    },
+    "MemoryPhoto": {
+      "title": "MemoryPhoto",
+      "description": "Individual photo inside a memory album.",
+      "type": "object",
+      "properties": {
+        "memory_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "order": { "type": "integer" },
+        "image_url": { "type": "string", "minLength": 1, "maxLength": 450000 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memory_id", "user_id", "order", "image_url", "created_at"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "User activity audit record.",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "user_email": { "type": "string", "maxLength": 320 },
+        "user_name": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "metadata": { "type": "object" },
+        "device_info": { "type": "string", "maxLength": 200 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "action", "metadata", "created_at"]
+    },
+    "MemoriMigration": {
+      "title": "MemoriMigration",
+      "description": "Database migration/seed marker.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "applied_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "applied_at"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account and PII document keyed by Firebase Auth UID."
+    },
+    "/user_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public-to-members display name and avatar projection."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted admin RBAC lookup documents."
+    },
+    "/galleries/{galleryId}": {
+      "schema": { "$ref": "#/entities/Gallery" },
+      "description": "Gallery tabs visible to signed-in users and managed by admins."
+    },
+    "/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/Memory" },
+      "description": "Memory cards (albums and individual biodata)."
+    },
+    "/memories/{memoryId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/MemoryPhoto" },
+      "description": "Album photo subcollection."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Activity audit logs readable by admins."
+    },
+    "/memori_migrations/{migrationId}": {
+      "schema": { "$ref": "#/entities/MemoriMigration" },
+      "description": "Seed and schema migration markers."
+    }
+  }
+}

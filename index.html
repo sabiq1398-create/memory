@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#f5f6f2" />
+  <meta name="theme-color" content="#eef2ee" />
   <title>NAHLA — ruang untuk cerita</title>
   <meta name="description" content="Album foto berbasis web dengan autentikasi Supabase, role pengguna dan administrator, pengelolaan memori, serta dukungan PWA." />
   <meta property="og:title" content="NAHLA — ruang untuk cerita" />
@@ -15,7 +15,21 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
-  <script type="module" src="app.js"></script>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('nahla_theme');
+        var hour = new Date().getHours();
+        var preferDark = saved === 'dark' || (!saved && (window.matchMedia('(prefers-color-scheme: dark)').matches || hour >= 18 || hour < 6));
+        if (preferDark) {
+          document.documentElement.classList.add('dark');
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', '#0b1312');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <script type="module" src="/src/main.ts"></script>
 </head>
 <body>
   <div id="loading" class="loading-overlay">
@@ -24,6 +38,10 @@
   </div>
 
   <section id="auth-section" class="auth-shell hidden">
+    <button id="theme-toggle-auth" class="theme-toggle theme-toggle-floating" type="button" aria-label="Ganti tema siang atau malam" title="Tema Siang / Malam">
+      <span class="theme-icon" aria-hidden="true">☀</span>
+      <span class="theme-label">Siang</span>
+    </button>
     <div class="auth-aside">
       <a class="brand brand-light" href="#" aria-label="Nahla">
         <img class="brand-mark" src="assets/nahla-mark.png" width="126" height="125" alt="" />
@@ -43,7 +61,7 @@
         <div id="auth-content" class="auth-content">
           <span id="auth-eyebrow" class="eyebrow">SELAMAT DATANG KEMBALI</span>
           <h2 id="auth-heading">Masuk ke NAHLA</h2>
-          <p id="auth-description" class="auth-description">Buka kembali cerita dan kenanganmu.</p>
+          <p id="auth-description" class="auth-description">Buka kembali cerita dan kenanganmu dengan Google. Data tersimpan lokal & otomatis sinkron ke Firebase.</p>
 
           <div id="login-role-picker" class="role-picker" aria-label="Pilih jenis akun">
             <button type="button" class="role-option active" data-login-role="user">
@@ -57,24 +75,11 @@
           </div>
 
           <form id="auth-form">
-            <label id="name-field" class="form-field hidden" for="auth-name">
-              <span>Nama lengkap</span>
-              <input id="auth-name" type="text" autocomplete="name" placeholder="Nama kamu" maxlength="100" />
-            </label>
-            <label class="form-field" for="auth-email">
-              <span>Email</span>
-              <input id="auth-email" type="email" autocomplete="email" placeholder="nama@email.com" required />
-            </label>
-            <label class="form-field" for="auth-password">
-              <span>Kata sandi</span>
-              <input id="auth-password" type="password" autocomplete="current-password" placeholder="Minimal 6 karakter" minlength="6" required />
-            </label>
             <div id="auth-status" class="auth-status" role="status" aria-live="polite"></div>
-            <button id="auth-submit" class="btn-primary auth-submit" type="submit">Masuk ke akun <span>→</span></button>
+            <button id="auth-submit" class="btn-primary auth-submit" type="submit">Masuk dengan Google <span>→</span></button>
           </form>
 
-          <p class="auth-switch"><span id="auth-switch-prompt">Belum punya akun?</span> <button id="auth-switch-mode" type="button">Daftar sebagai pengguna</button></p>
-          <p class="auth-footnote">Akses admin hanya diberikan oleh administrator sistem.</p>
+          <p class="auth-footnote">Akses admin dikelola oleh administrator sistem. Setelah masuk sekali, aplikasi tetap dapat diakses secara offline.</p>
         </div>
       </div>
       <span class="auth-copyright">© 2026 NAHLA. Simpan yang berarti.</span>
@@ -133,6 +138,10 @@
         <img class="brand-word" src="assets/nahla-word.png" width="114" height="28" alt="" />
       </a>
       <div class="nav-right">
+        <button id="theme-toggle-nav" class="theme-toggle" type="button" aria-label="Ganti tema siang atau malam" title="Tema Siang / Malam">
+          <span class="theme-icon" aria-hidden="true">☀</span>
+          <span class="theme-label">Siang</span>
+        </button>
         <span id="role-label" class="role-pill user"><span class="role-indicator"></span>User</span>
         <button id="profile-btn" class="nav-profile" title="Profil" aria-label="Buka profil">
           <img id="nav-avatar-img" src="" alt="" />
@@ -156,10 +165,15 @@
         </div>
       </section>
 
-      <nav class="tabs" aria-label="Navigasi utama">
-        <button class="tab-btn admin-only hidden" data-tab="upload"><span>＋</span> Tambah album</button>
-        <button class="tab-btn admin-only hidden" data-tab="admin"><span>◇</span> Panel admin</button>
-      </nav>
+      <div class="tabs-shell" aria-label="Navigasi utama">
+        <nav id="gallery-tabs-bar" class="tabs" aria-label="Daftar galeri"></nav>
+        <div class="admin-menu-dock admin-only hidden" aria-label="Menu cepat admin">
+          <button class="tab-btn admin-dock-btn" data-tab="upload" data-upload-mode="manual" type="button"><span>＋</span> Tambah Data</button>
+          <button class="tab-btn admin-dock-btn" data-tab="upload" data-upload-mode="excel" type="button"><span>▤</span> Impor Excel</button>
+          <button id="quick-download-template" class="admin-dock-action" type="button" title="Unduh template Excel data individu"><span>↓</span> Template Excel</button>
+          <button class="tab-btn admin-dock-btn" data-tab="admin" type="button"><span>◇</span> Panel Admin</button>
+        </div>
+      </div>
 
       <div id="gallery-toolbar" class="gallery-toolbar" aria-label="Pencarian dan filter galeri">
         <label class="gallery-search" for="gallery-search">
@@ -184,12 +198,12 @@
           <div class="empty-illustration">✿</div>
           <h3 id="gallery-empty-title">Belum ada album</h3>
           <p id="gallery-empty-text">Album yang ditambahkan akan muncul di sini.</p>
-          <button class="btn-secondary admin-only hidden" type="button" data-go-tab="upload">Tambah album pertama <span>→</span></button>
+          <button class="btn-secondary admin-only hidden" type="button" data-go-tab="upload">Tambah data pertama <span>→</span></button>
         </div>
       </section>
 
       <section id="tab-upload" class="tab-content admin-only hidden">
-        <div class="section-heading"><span class="eyebrow">TANGKAP MOMEN</span><h2>Tambah data baru</h2><p class="section-description">Tab Biodata memakai data individu lengkap dengan impor Excel; tab lain berisi album dengan judul dan caption.</p></div>
+        <div class="section-heading"><span class="eyebrow">KELOLA KONTEN</span><h2>Tambah &amp; Impor Data</h2><p class="section-description">Pilih galeri tujuan di bawah. Untuk galeri Biodata / Individu, kamu bisa isi manual atau langsung impor dari file Excel.</p></div>
         <div class="upload-card">
           <label class="form-field" for="memory-gallery-input"><span>Galeri tujuan</span>
             <select id="memory-gallery-input" required>
@@ -206,6 +220,13 @@
               </div>
               <div id="gallery-preview" class="gallery-preview hidden" aria-label="Daftar foto yang dipilih"></div>
             </div>
+            <label class="bg-remove-toggle" for="upload-remove-bg">
+              <input id="upload-remove-bg" type="checkbox" />
+              <span>
+                <strong>Hapus background foto otomatis</strong>
+                <small>Latar foto menjadi transparan dan mengikuti warna tema kartu (Siang / Malam).</small>
+              </span>
+            </label>
             <label class="form-field" for="memory-name-input"><span>Judul album</span>
               <input type="text" id="memory-name-input" placeholder="Contoh: Foto Bersama Perpisahan Angkatan" maxlength="150" />
             </label>
@@ -214,13 +235,14 @@
             </label>
           </div>
           <div id="biodata-fields" class="hidden">
-            <label class="form-field" for="individual-entry-method">
-              <span>Cara menambahkan individu</span>
-              <select id="individual-entry-method">
-                <option value="manual">Isi manual</option>
-                <option value="excel">Impor Excel</option>
-              </select>
-            </label>
+            <div class="entry-method-group">
+              <span class="entry-method-label">Metode input data individu</span>
+              <div class="entry-method-switch" role="tablist" aria-label="Metode input data individu">
+                <button type="button" class="entry-method-btn active" data-entry-method="manual" aria-selected="true">✎ Isi Manual</button>
+                <button type="button" class="entry-method-btn" data-entry-method="excel" aria-selected="false">▤ Impor Excel / CSV</button>
+              </div>
+              <input id="individual-entry-method" type="hidden" value="manual" />
+            </div>
             <div id="individual-manual-fields">
               <label class="form-field" for="individual-name-input"><span>Nama</span>
                 <input id="individual-name-input" type="text" maxlength="150" placeholder="Nama lengkap" />
@@ -243,13 +265,25 @@
               <small class="muted">Foto memakai placeholder dan dapat diunggah kemudian lewat Edit.</small>
             </div>
             <div id="individual-import-fields" class="hidden">
-              <button id="download-individual-template" class="btn-secondary" type="button">Unduh template Excel <span>↓</span></button>
-              <label class="form-field" for="memory-import-input">
-                <span>Pilih file Excel atau CSV</span>
-                <input id="memory-import-input" type="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" />
-              </label>
-              <small class="muted">Kolom wajib: Nama. Kolom opsional: Tanggal acara, Daerah/Alamat, Caption, Instagram, WhatsApp. Foto memakai placeholder dan bisa diunggah lewat Edit.</small>
-              <p id="individual-import-preview" class="muted" aria-live="polite"></p>
+              <div class="excel-step-box">
+                <div class="excel-step-header">
+                  <strong>Langkah 1 · Unduh Template Excel</strong>
+                  <small>Isi data sesuai kolom agar impor terbaca otomatis.</small>
+                </div>
+                <button id="download-individual-template" class="btn-secondary btn-template-download" type="button">↓ Unduh Template Excel (.xlsx)</button>
+                <div class="excel-columns-note">Kolom wajib: <strong>Nama</strong> · Opsional: Tanggal acara / TTL, Daerah / Alamat, Caption, Instagram, WhatsApp</div>
+              </div>
+              <div class="excel-step-box">
+                <div class="excel-step-header">
+                  <strong>Langkah 2 · Pilih File Excel / CSV</strong>
+                  <small>Mendukung format .xlsx, .xls, dan .csv (maks. 200 baris per impor).</small>
+                </div>
+                <label class="form-field" for="memory-import-input">
+                  <span>Unggah file spreadsheet</span>
+                  <input id="memory-import-input" type="file" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" />
+                </label>
+                <p id="individual-import-preview" class="muted" aria-live="polite"></p>
+              </div>
             </div>
           </div>
           <button id="upload-btn" class="btn-primary" type="button" disabled>Simpan album <span>→</span></button>
@@ -258,17 +292,17 @@
       </section>
 
       <section id="tab-admin" class="tab-content">
-        <div class="section-heading"><span class="eyebrow">RUANG ADMINISTRATOR</span><h2>Ringkasan & pengelolaan</h2><p class="section-description">Kelola akun dan pantau aktivitas NAHLA.</p></div>
+        <div class="section-heading"><span class="eyebrow">RUANG ADMINISTRATOR</span><h2>Ringkasan &amp; Pengelolaan</h2><p class="section-description">Kelola pengguna, susunan tab galeri, dan pantau log aktivitas NAHLA.</p></div>
         <div class="stats-grid">
           <div class="stat-card"><span class="stat-icon">♙</span><div class="stat-value" id="stat-users">0</div><div class="stat-label">Total pengguna</div></div>
           <div class="stat-card"><span class="stat-icon">▧</span><div class="stat-value" id="stat-memories">0</div><div class="stat-label">Total memori</div></div>
           <div class="stat-card"><span class="stat-icon">↗</span><div class="stat-value" id="stat-logs">0</div><div class="stat-label">Aktivitas tercatat</div></div>
         </div>
         <div class="admin-card">
-          <div class="admin-subtabs">
-            <button class="subtab-btn active" data-subtab="users">Pengguna</button>
-            <button class="subtab-btn" data-subtab="galleries">Galeri</button>
-            <button class="subtab-btn" data-subtab="logs">Log aktivitas</button>
+          <div class="admin-subtabs" role="tablist" aria-label="Menu panel admin">
+            <button class="subtab-btn active" data-subtab="users" type="button"><span>♙</span> Pengguna</button>
+            <button class="subtab-btn" data-subtab="galleries" type="button"><span>▦</span> Kelola Galeri</button>
+            <button class="subtab-btn" data-subtab="logs" type="button"><span>≣</span> Log Aktivitas</button>
           </div>
           <div id="subtab-users" class="subtab-content active">
             <div class="table-wrap"><table class="data-table">
@@ -389,8 +423,20 @@
       <span class="eyebrow">KELOLA MEMORI</span>
       <h3 id="memory-edit-title">Edit memori</h3>
       <p class="muted">Ubah informasi atau pilih foto baru. Foto lama tetap dipakai jika tidak diganti.</p>
-      <img id="memory-edit-preview" class="memory-edit-preview" src="" alt="Pratinjau foto memori" />
-      <label class="memory-edit-image-picker" for="memory-edit-image-input">Pilih foto pengganti <span>JPG, PNG, atau WEBP · Maksimal 5 MB</span></label>
+      <div class="memory-edit-stage">
+        <img id="memory-edit-preview" class="memory-edit-preview" src="" alt="Pratinjau foto memori" />
+      </div>
+      <div class="memory-edit-photo-tools">
+        <label class="memory-edit-image-picker" for="memory-edit-image-input">Pilih foto pengganti <span>JPG, PNG, atau WEBP · Maksimal 5 MB</span></label>
+        <button id="memory-edit-apply-bg" class="btn-secondary btn-remove-bg-now" type="button">✦ Hapus Background Foto Ini</button>
+      </div>
+      <label class="bg-remove-toggle" for="memory-edit-remove-bg">
+        <input id="memory-edit-remove-bg" type="checkbox" checked />
+        <span>
+          <strong>Hapus background saat memilih foto baru</strong>
+          <small>Menyesuaikan latar belakang foto dengan warna tema glassmorphism kartu.</small>
+        </span>
+      </label>
       <input id="memory-edit-image-input" type="file" accept="image/*" hidden />
       <label class="form-field" for="memory-edit-gallery">
         <span>Galeri</span>
