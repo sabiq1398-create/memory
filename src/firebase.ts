@@ -1,9 +1,14 @@
 import { initializeApp } from 'firebase/app';
 import {
   browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
   getAuth,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
   setPersistence,
+  type Auth,
 } from 'firebase/auth';
 import {
   doc,
@@ -27,10 +32,30 @@ export const db = initializeFirestore(
   firebaseConfig.firestoreDatabaseId
 );
 
-export const auth = getAuth(app);
-setPersistence(auth, browserLocalPersistence).catch((err) => {
-  console.warn('Auth persistence setup warning:', err);
-});
+let authInstance: Auth;
+try {
+  authInstance = initializeAuth(app, {
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+    popupRedirectResolver: browserPopupRedirectResolver,
+  });
+} catch {
+  authInstance = getAuth(app);
+}
+export const auth = authInstance;
+
+export async function applyAuthPersistence(remember: boolean): Promise<void> {
+  const targets = remember
+    ? [indexedDBLocalPersistence, browserLocalPersistence]
+    : [browserSessionPersistence];
+  for (const persistence of targets) {
+    try {
+      await setPersistence(auth, persistence);
+      return;
+    } catch {
+      // try next persistence strategy
+    }
+  }
+}
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });

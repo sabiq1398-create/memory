@@ -19,6 +19,7 @@ import {
 } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
 import {
+  applyAuthPersistence,
   auth,
   commitWithOfflineSupport,
   db,
@@ -29,13 +30,18 @@ import {
   syncPendingWrites,
 } from './firebase';
 import {
+  clearSessionSnapshot,
   compressImageFile,
   deleteLocalPhotos,
+  loadLocalAppData,
   loadLocalPhotos,
   loadLocalProfile,
+  loadSessionSnapshot,
   removeImageBackground,
+  saveLocalAppData,
   saveLocalPhotos,
   saveLocalProfile,
+  saveSessionSnapshot,
 } from './offlineCache';
 
 interface AppUser {
@@ -158,6 +164,8 @@ const state: {
 
 const LS = {
   device: 'memori_device_id',
+  rememberSession: 'nahla_remember_session',
+  activeSession: 'nahla_active_session',
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T =>
@@ -442,7 +450,7 @@ window.addEventListener('offline', () => {
 
 window.addEventListener('online', async () => {
   state.isOffline = false;
-  if (!state.user) return;
+  if (!state.user || !auth.currentUser) return;
   try {
     await syncPendingWrites();
     toast('Koneksi kembali — data lokal tersinkron ke Firebase.', 'success', 3500);
@@ -455,7 +463,7 @@ window.addEventListener('online', async () => {
 // LOG ACTIVITY
 // =========================================
 const logActivity = async (action: string, metadata: Record<string, unknown> = {}) => {
-  if (!state.user?.id) return;
+  if (!state.user?.id || !auth.currentUser) return;
   const safeMeta: Record<string, unknown> = {};
   try {
     const parsed = JSON.parse(JSON.stringify(metadata));
@@ -738,16 +746,129 @@ const readUserDocOfflineSafe = async (uid: string) => {
   }
 };
 
+const shouldRememberSession = () => {
+  try {
+    return localStorage.getItem(LS.rememberSession) !== '0';
+  } catch {
+    return true;
+  }
+};
+
+const saveRememberedSession = async (user: AppUser) => {
+  if (!shouldRememberSession()) {
+    await clearRememberedSession();
+    return;
+  }
+  try {
+    localStorage.setItem(LS.activeSession, JSON.stringify(user));
+  } catch {
+    // ignore storage quota
+  }
+  await saveSessionSnapshot(user);
+};
+
+const clearRememberedSession = async () => {
+  try {
+    localStorage.removeItem(LS.activeSession);
+  } catch {
+    // ignore
+  }
+  await clearSessionSnapshot();
+};
+
+const loadRememberedSession = async (): Promise<AppUser | null> => {
+  if (!shouldRememberSession()) return null;
+  const fromIdb = await loadSessionSnapshot<AppUser>();
+  if (fromIdb?.uid && fromIdb?.email) return fromIdb;
+  try {
+    const raw = localStorage.getItem(LS.activeSession);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AppUser;
+    return parsed?.uid && parsed?.email ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const hydrateCachedAppSnapshot = async (uid: string) => {
+  const cached = await loadLocalAppData<GalleryItem, MemoryItem>(uid);
+  if (cached) {
+    state.galleries = cached.galleries.length
+      ? cached.galleries
+      : DEFAULT_GALLERIES.map((g) => ({ ...g }));
+    state.memories = cached.memories || [];
+  } else {
+    state.galleries = DEFAULT_GALLERIES.map((g) => ({ ...g }));
+    state.memories = [];
+  }
+  if (!state.galleries.some((g) => String(g.id) === String(state.activeGalleryId))) {
+    state.activeGalleryId = state.galleries[0]?.id ?? null;
+  }
+  renderGalleryTabs();
+  renderMemories();
+};
+
+let isManualSignIn = false;
+
+const activateRememberedLocalSession = async (cachedUser: AppUser) => {
+  state.user = cachedUser;
+  clearSubscriptions();
+  if (state.heartbeat !== null) window.clearInterval(state.heartbeat);
+  state.heartbeat = null;
+
+  $('auth-section').classList.add('hidden');
+  $('app-section').classList.remove('hidden');
+  ensureAppGuard();
+  loadProfileUI();
+  await hydrateCachedAppSnapshot(cachedUser.uid);
+};
+
+const ensureCloudWriteSession = async (): Promise<boolean> => {
+  if (auth.currentUser) return true;
+  if (!navigator.onLine) {
+    toast(
+      'Sesi lokal aktif dalam mode offline. Hubungkan ke internet dan masuk ulang untuk menyimpan perubahan ke server.',
+      'error',
+      4500
+    );
+    return false;
+  }
+  toast('Memverifikasi sesi Google sebelum menyimpan perubahan...', 'info', 2500);
+  isManualSignIn = true;
+  try {
+    await applyAuthPersistence(shouldRememberSession());
+    const cred = await signInWithPopup(auth, googleProvider);
+    await activateSession(cred.user, null);
+    return true;
+  } catch (err) {
+    toast(
+      'Verifikasi sesi Google dibatalkan atau gagal: ' +
+        (err instanceof Error ? err.message : String(err)),
+      'error'
+    );
+    return false;
+  } finally {
+    isManualSignIn = false;
+  }
+};
+
 const activateSession = async (fbUser: FirebaseUser, expectedRole: 'user' | 'admin' | null = null) => {
   const uid = fbUser.uid;
   const email = (fbUser.email || '').trim().toLowerCase();
   const isBootstrap = email === BOOTSTRAP_ADMIN_EMAIL && fbUser.emailVerified;
 
-  let rawUser = await readUserDocOfflineSafe(uid);
+  let rawUser: Record<string, unknown> | null = null;
+  try {
+    rawUser = await readUserDocOfflineSafe(uid);
+  } catch (err) {
+    console.warn('readUserDocOfflineSafe fallback to local cache:', err);
+    rawUser = (await loadLocalProfile<Record<string, unknown>>(uid)) || null;
+  }
+
   if (!rawUser) {
     const cachedLocal = await loadLocalProfile<AppUser>(uid);
     if (cachedLocal && !navigator.onLine) {
-      rawUser = cachedLocal;
+      rawUser = cachedLocal as unknown as Record<string, unknown>;
     } else {
       const initialRole: 'admin' | 'user' = isBootstrap ? 'admin' : 'user';
       const fullName = (fbUser.displayName || '').trim().slice(0, 120) || null;
@@ -829,6 +950,7 @@ const activateSession = async (fbUser: FirebaseUser, expectedRole: 'user' | 'adm
     bio: (rawUser.bio as string | null) ?? null,
   };
   await saveLocalProfile(uid, state.user);
+  await saveRememberedSession(state.user);
 
   // Sync device presence without blocking offline login
   const presenceBatch = writeBatch(db);
@@ -852,9 +974,14 @@ const activateSession = async (fbUser: FirebaseUser, expectedRole: 'user' | 'adm
   $('app-section').classList.remove('hidden');
   ensureAppGuard();
   loadProfileUI();
+  await hydrateCachedAppSnapshot(uid);
 
   if (state.user.role === 'admin') {
-    await ensureDefaultGalleries(uid);
+    try {
+      await ensureDefaultGalleries(uid);
+    } catch (err) {
+      console.warn('Default galleries check skipped:', err);
+    }
   }
 
   subscribeGalleriesAndMemories();
@@ -862,7 +989,7 @@ const activateSession = async (fbUser: FirebaseUser, expectedRole: 'user' | 'adm
 
   if (state.heartbeat !== null) window.clearInterval(state.heartbeat);
   state.heartbeat = window.setInterval(() => {
-    if (!state.user || !navigator.onLine) return;
+    if (!state.user || !navigator.onLine || !auth.currentUser) return;
     const hb = writeBatch(db);
     hb.update(doc(db, 'users', state.user.id), {
       last_active_at: serverTimestamp(),
@@ -1030,6 +1157,9 @@ const subscribeGalleriesAndMemories = () => {
       }
       renderGalleryTabs();
       renderMemories();
+      if (state.user?.id) {
+        void saveLocalAppData(state.user.id, state.galleries, state.memories);
+      }
       if (document.querySelector<HTMLElement>('.tab-btn.active')?.dataset.tab === 'admin') {
         loadGalleriesAdmin();
       }
@@ -1073,6 +1203,9 @@ const subscribeGalleriesAndMemories = () => {
       });
       state.memories = items;
       renderMemories();
+      if (state.user?.id) {
+        void saveLocalAppData(state.user.id, state.galleries, state.memories);
+      }
       if (document.querySelector<HTMLElement>('.tab-btn.active')?.dataset.tab === 'admin') {
         loadGalleriesAdmin();
       }
@@ -1127,41 +1260,23 @@ const renderMemoryCards = (
       const addressUrl = fullAddress.trim()
         ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddress.trim())}`
         : null;
-      const instagramUrl = itemBiodata ? getInstagramUrl(m.instagram) : null;
-      const whatsappUrl = itemBiodata ? getWhatsAppUrl(m.whatsapp) : null;
       const itemNoun = itemBiodata ? 'data' : 'album';
-      const stageTag = itemGallery?.name || (itemBiodata ? 'Biodata' : 'Album');
       const cutout = isTransparentCutout(m.image_url);
-
-      const igChip =
-        itemBiodata && m.instagram
-          ? instagramUrl
-            ? `<a class="memory-social-chip memory-social-ig" href="${escapeHtml(instagramUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Buka Instagram ${escapeHtml(m.instagram)}">${memoryRowIcon('instagram', 'memory-card-row-icon-instagram')}<span>${escapeHtml(m.instagram)}</span></a>`
-            : `<span class="memory-social-chip memory-social-ig">${memoryRowIcon('instagram', 'memory-card-row-icon-instagram')}<span>${escapeHtml(m.instagram)}</span></span>`
-          : '';
-      const waChip =
-        itemBiodata && m.whatsapp
-          ? whatsappUrl
-            ? `<a class="memory-social-chip memory-social-wa" href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Buka WhatsApp ${escapeHtml(m.whatsapp)}">${memoryRowIcon('whatsapp', 'memory-card-row-icon-whatsapp')}<span>${escapeHtml(m.whatsapp)}</span></a>`
-            : `<span class="memory-social-chip memory-social-wa">${memoryRowIcon('whatsapp', 'memory-card-row-icon-whatsapp')}<span>${escapeHtml(m.whatsapp)}</span></span>`
-          : '';
 
       return `
       <article class="memory-card${cutout ? ' has-cutout' : ''}" data-open-memory="${escapeHtml(m.id)}" tabindex="0" aria-label="Buka ${itemNoun} ${escapeHtml(memoryTitle)}" aria-haspopup="dialog">
         <div class="memory-card-image">
-          <span class="memory-card-tag">${escapeHtml(stageTag)}</span>
           ${imgWithFallback(m.image_url, memoryTitle)}
           ${photoCount > 1 ? `<span class="memory-photo-count"><span aria-hidden="true">${MEMORY_ROW_ICONS.photos}</span>${photoCount} foto</span>` : ''}
         </div>
         <div class="memory-card-body">
-          <div class="memory-card-head">
-            <h3 class="memory-card-title">${escapeHtml(memoryTitle)}</h3>
-            ${itemBiodata && m.birth_info ? `<span class="memory-card-date-chip">${memoryRowIcon('date')}<span>${escapeHtml(m.birth_info)}</span></span>` : ''}
-          </div>
-          <div class="memory-card-meta">
-            ${fullAddress && addressUrl ? `<a class="memory-card-address" href="${escapeHtml(addressUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Buka alamat di Google Maps: ${escapeHtml(fullAddress)}">${memoryRowIcon('address')}<span>${escapeHtml(fullAddress)}</span><span class="address-ext" aria-hidden="true">↗</span></a>` : ''}
-            ${igChip || waChip ? `<div class="memory-social-chips">${igChip}${waChip}</div>` : ''}
-            ${caption ? `<p class="memory-card-caption">${escapeHtml(caption)}</p>` : ''}
+          <div class="memory-card-content">
+            <div class="memory-card-row memory-card-name-row">${memoryRowIcon(itemBiodata ? 'name' : 'title')}<span>${escapeHtml(memoryTitle)}</span></div>
+            ${itemBiodata && m.birth_info ? `<div class="memory-card-row">${memoryRowIcon('date')}<span>${escapeHtml(m.birth_info)}</span></div>` : ''}
+            ${fullAddress && addressUrl ? `<a class="memory-card-row memory-card-row-link" href="${escapeHtml(addressUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Buka alamat di Google Maps: ${escapeHtml(fullAddress)}">${memoryRowIcon('address')}<span>${escapeHtml(fullAddress)}</span></a>` : ''}
+            ${itemBiodata && m.instagram ? `<div class="memory-card-row">${memoryRowIcon('instagram', 'memory-card-row-icon-instagram')}<span>${escapeHtml(m.instagram)}</span></div>` : ''}
+            ${itemBiodata && m.whatsapp ? `<div class="memory-card-row">${memoryRowIcon('whatsapp', 'memory-card-row-icon-whatsapp')}<span>${escapeHtml(m.whatsapp)}</span></div>` : ''}
+            ${caption ? `<div class="memory-card-row memory-card-caption-row">${memoryRowIcon('caption')}<span>${escapeHtml(caption)}</span></div>` : ''}
           </div>
           ${
             isAdmin || canDelete
@@ -1471,6 +1586,7 @@ $('memory-edit-modal').addEventListener('click', (e) => {
 // DELETE MEMORY
 // =========================================
 const deleteMemory = async (id: string) => {
+  if (!(await ensureCloudWriteSession())) return;
   if (!window.confirm('Hapus memori ini?')) return;
   const m = state.memories.find((x) => String(x.id) === String(id));
   if (!m) return;
@@ -1626,6 +1742,7 @@ $('memory-edit-form').addEventListener('submit', async (event) => {
     toast('Pilih memori yang akan diedit.', 'error');
     return;
   }
+  if (!(await ensureCloudWriteSession())) return;
   const memory = state.memories.find((item) => String(item.id) === editingMemoryId);
   if (!memory) {
     toast('Memori tidak ditemukan.', 'error');
@@ -1800,8 +1917,16 @@ const importPreview = $('individual-import-preview');
 const downloadTemplateButton = $<HTMLButtonElement>('download-individual-template');
 const quickDownloadTemplateButton = document.getElementById('quick-download-template') as HTMLButtonElement | null;
 const uploadButton = $<HTMLButtonElement>('upload-btn');
+const individualImageInput = $<HTMLInputElement>('individual-image-input');
+const individualPhotoPreview = $<HTMLImageElement>('individual-photo-preview');
+const individualClearPhotoBtn = $<HTMLButtonElement>('individual-clear-photo');
+const individualRemoveBgInput = $<HTMLInputElement>('individual-remove-bg');
 
 let selectedFiles: File[] = [];
+let selectedIndividualFile: File | null = null;
+let processedIndividualCoverUrl: string | null = null;
+let processedIndividualFullUrl: string | null = null;
+let individualPhotoSequence = 0;
 let individualImportRows: ImportRow[] = [];
 let importReadSequence = 0;
 
@@ -1932,6 +2057,111 @@ const readIndividualSpreadsheet = async (file: File) => {
   return { rows, skippedContacts, missingName: false };
 };
 
+const resetIndividualPhotoSelection = () => {
+  individualPhotoSequence += 1;
+  selectedIndividualFile = null;
+  processedIndividualCoverUrl = null;
+  processedIndividualFullUrl = null;
+  individualImageInput.value = '';
+  individualPhotoPreview.src = PLACEHOLDER.image;
+  individualPhotoPreview.className = 'memory-edit-preview is-placeholder';
+  individualClearPhotoBtn.classList.add('hidden');
+};
+
+const renderIndividualPhotoPreview = async () => {
+  const sequence = ++individualPhotoSequence;
+  const status = $('upload-status');
+  if (!selectedIndividualFile) {
+    resetIndividualPhotoSelection();
+    return;
+  }
+
+  individualClearPhotoBtn.classList.remove('hidden');
+  if (individualRemoveBgInput.checked) {
+    status.className = 'status';
+    status.textContent = 'Menghapus background foto individu...';
+    try {
+      const [coverCutout, fullCutout] = await Promise.all([
+        removeImageBackground(selectedIndividualFile, 560, 155_000),
+        removeImageBackground(selectedIndividualFile, 960, 340_000),
+      ]);
+      if (sequence !== individualPhotoSequence) return;
+      processedIndividualCoverUrl = coverCutout;
+      processedIndividualFullUrl = fullCutout;
+      individualPhotoPreview.src = coverCutout;
+      individualPhotoPreview.className = 'memory-edit-preview is-cutout';
+      status.className = 'status success';
+      status.textContent = 'Background foto individu dihapus dan siap disimpan.';
+    } catch (err) {
+      if (sequence !== individualPhotoSequence) return;
+      processedIndividualCoverUrl = null;
+      processedIndividualFullUrl = null;
+      status.className = 'status error';
+      status.textContent =
+        'Gagal menghapus background otomatis: ' + (err instanceof Error ? err.message : String(err));
+    }
+    return;
+  }
+
+  processedIndividualCoverUrl = null;
+  processedIndividualFullUrl = null;
+  const reader = new FileReader();
+  reader.onload = () => {
+    if (sequence !== individualPhotoSequence) return;
+    individualPhotoPreview.src = String(reader.result || PLACEHOLDER.image);
+    individualPhotoPreview.className = 'memory-edit-preview';
+    status.className = 'status';
+    status.textContent = '';
+  };
+  reader.onerror = () => {
+    if (sequence !== individualPhotoSequence) return;
+    resetIndividualPhotoSelection();
+    status.className = 'status error';
+    status.textContent = 'Foto tidak dapat dibaca. Coba pilih file lain.';
+  };
+  reader.readAsDataURL(selectedIndividualFile);
+};
+
+individualPhotoPreview.src = PLACEHOLDER.image;
+
+individualImageInput.addEventListener('change', async (event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0] || null;
+  const status = $('upload-status');
+  if (!file) {
+    resetIndividualPhotoSelection();
+    return;
+  }
+  if (!canUploadMemories()) {
+    resetIndividualPhotoSelection();
+    return toast('Hanya administrator yang dapat menambah data.', 'error');
+  }
+  if (!file.type.startsWith('image/')) {
+    resetIndividualPhotoSelection();
+    status.className = 'status error';
+    status.textContent = 'File foto harus berupa gambar.';
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    resetIndividualPhotoSelection();
+    status.className = 'status error';
+    status.textContent = 'Ukuran foto maksimal 5 MB.';
+    return;
+  }
+  selectedIndividualFile = file;
+  await renderIndividualPhotoPreview();
+});
+
+individualRemoveBgInput.addEventListener('change', () => {
+  if (selectedIndividualFile) void renderIndividualPhotoPreview();
+});
+
+individualClearPhotoBtn.addEventListener('click', () => {
+  resetIndividualPhotoSelection();
+  $('upload-status').className = 'status';
+  $('upload-status').textContent = '';
+});
+
 const resetIndividualManualFields = () => {
   [
     'individual-name-input',
@@ -1943,6 +2173,7 @@ const resetIndividualManualFields = () => {
   ].forEach((id) => {
     $<HTMLInputElement>(id).value = '';
   });
+  resetIndividualPhotoSelection();
 };
 
 const downloadExcelTemplate = (triggerBtn?: HTMLButtonElement | null) => {
@@ -2095,6 +2326,7 @@ const handleFiles = (files: File[]) => {
 const handleAlbumUpload = async () => {
   if (!canUploadMemories()) return toast('Hanya administrator yang dapat menambah album.', 'error');
   if (!state.user) return toast('User belum siap', 'error');
+  if (!(await ensureCloudWriteSession())) return;
 
   const targetGallery = getGalleryById(memoryGalleryInput.value);
   const btn = uploadButton;
@@ -2201,6 +2433,7 @@ const handleAlbumUpload = async () => {
 const handleIndividualUpload = async (targetGallery: GalleryItem) => {
   if (!canUploadMemories()) return toast('Hanya administrator yang dapat menambah data.', 'error');
   if (!state.user) return toast('User belum siap', 'error');
+  if (!(await ensureCloudWriteSession())) return;
 
   const btn = uploadButton;
   const status = $('upload-status');
@@ -2250,14 +2483,30 @@ const handleIndividualUpload = async (targetGallery: GalleryItem) => {
   }
 
   btn.disabled = true;
-  btn.textContent = '⏳ Menyimpan...';
+  btn.textContent = '⏳ Memproses & menyimpan...';
   try {
+    let manualCoverUrl = PLACEHOLDER.image;
+    let manualFullUrl: string | null = null;
+    if (!excelMode && selectedIndividualFile) {
+      if (individualRemoveBgInput.checked) {
+        manualCoverUrl =
+          processedIndividualCoverUrl || (await removeImageBackground(selectedIndividualFile, 560, 155_000));
+        manualFullUrl =
+          processedIndividualFullUrl || (await removeImageBackground(selectedIndividualFile, 960, 340_000));
+      } else {
+        manualCoverUrl = await compressImageFile(selectedIndividualFile, 560, 140_000);
+        manualFullUrl = await compressImageFile(selectedIndividualFile, 1080, 350_000);
+      }
+    }
+
     const batch = writeBatch(db);
-    records.forEach((record) => {
+    let savedMemoryIdWithPhoto: string | null = null;
+    records.forEach((record, index) => {
       const memoryId = generateDocId();
+      const hasPhoto = !excelMode && index === 0 && Boolean(manualFullUrl);
       batch.set(doc(db, 'memories', memoryId), {
         user_id: state.user!.id,
-        image_url: PLACEHOLDER.image,
+        image_url: hasPhoto ? manualCoverUrl : PLACEHOLDER.image,
         memory_type: 'individu',
         gallery_id: targetGallery.id,
         name: record.name,
@@ -2266,12 +2515,27 @@ const handleIndividualUpload = async (targetGallery: GalleryItem) => {
         message: record.message,
         instagram: record.instagram,
         whatsapp: record.whatsapp,
-        photo_count: 0,
+        photo_count: hasPhoto ? 1 : 0,
         visibility: 'members',
         created_at: serverTimestamp(),
         updated_at: serverTimestamp(),
       });
+      if (hasPhoto && manualFullUrl) {
+        savedMemoryIdWithPhoto = memoryId;
+        const photoId = generateDocId();
+        batch.set(doc(db, 'memories', memoryId, 'photos', photoId), {
+          memory_id: memoryId,
+          user_id: state.user!.id,
+          order: 0,
+          image_url: manualFullUrl,
+          created_at: serverTimestamp(),
+        });
+      }
     });
+
+    if (savedMemoryIdWithPhoto && manualFullUrl) {
+      await saveLocalPhotos(savedMemoryIdWithPhoto, [manualFullUrl]);
+    }
 
     const result = await commitWithOfflineSupport(batch.commit(), OperationType.CREATE, 'memories');
     await logActivity('upload_memory', { gallery_id: targetGallery.id, count: records.length });
@@ -2374,7 +2638,7 @@ const loadAdminData = async () => {
   if (state.user?.role !== 'admin') return;
 
   try {
-    if (navigator.onLine) {
+    if (navigator.onLine && auth.currentUser) {
       const [uCount, mCount, lCount] = await Promise.all([
         getCountFromServer(collection(db, 'users')),
         getCountFromServer(collection(db, 'memories')),
@@ -2398,7 +2662,7 @@ const loadUsersTable = async () => {
   const q = query(collection(db, 'users'), orderBy('created_at', 'desc'), limit(200));
   let usersList: AppUser[] = [];
   try {
-    const snap = navigator.onLine ? await getDocs(q) : await getDocsFromCache(q);
+    const snap = navigator.onLine && auth.currentUser ? await getDocs(q) : await getDocsFromCache(q);
     usersList = snap.docs.map((docSnap) => {
       const u = docSnap.data();
       return {
@@ -2591,6 +2855,7 @@ const loadGalleriesAdmin = () => {
 
 const renameGallery = async (id: string, input: HTMLInputElement | null, button: HTMLButtonElement) => {
   if (state.user?.role !== 'admin') return toast('Akses administrator diperlukan.', 'error');
+  if (!(await ensureCloudWriteSession())) return;
   const gallery = getGalleryById(id);
   if (!gallery || !input) return;
   const name = input.value.trim().slice(0, 60);
@@ -2620,6 +2885,7 @@ const renameGallery = async (id: string, input: HTMLInputElement | null, button:
 $('gallery-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (state.user?.role !== 'admin') return toast('Akses administrator diperlukan.', 'error');
+  if (!(await ensureCloudWriteSession())) return;
 
   const input = $<HTMLInputElement>('gallery-name-input');
   const status = $('gallery-admin-status');
@@ -2672,7 +2938,7 @@ const loadLogsTable = async (search = '') => {
   const q = query(collection(db, 'activity_logs'), orderBy('created_at', 'desc'), limit(200));
   let rows: ActivityLogItem[] = [];
   try {
-    const snap = navigator.onLine ? await getDocs(q) : await getDocsFromCache(q);
+    const snap = navigator.onLine && auth.currentUser ? await getDocs(q) : await getDocsFromCache(q);
     rows = snap.docs.map((docSnap) => {
       const l = docSnap.data();
       return {
@@ -2750,7 +3016,6 @@ $('refresh-logs').addEventListener('click', () => loadLogsTable($<HTMLInputEleme
 // AUTHENTICATION (GOOGLE LOGIN + OFFLINE RESUME)
 // =========================================
 let loginRole: 'user' | 'admin' = 'user';
-let isManualSignIn = false;
 
 const setAuthStatus = (message = '', type = '') => {
   const status = $('auth-status');
@@ -2766,11 +3031,30 @@ $$<HTMLButtonElement>('[data-login-role]').forEach((button) => {
   });
 });
 
+const rememberSessionCheckbox = document.getElementById('auth-remember-session') as HTMLInputElement | null;
+if (rememberSessionCheckbox) {
+  rememberSessionCheckbox.checked = shouldRememberSession();
+  rememberSessionCheckbox.addEventListener('change', () => {
+    try {
+      localStorage.setItem(LS.rememberSession, rememberSessionCheckbox.checked ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  });
+}
+
 $('auth-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!navigator.onLine) {
     setAuthStatus('Perlu koneksi internet untuk masuk pertama kali dengan Google.', 'error');
     return;
+  }
+
+  const remember = rememberSessionCheckbox ? rememberSessionCheckbox.checked : true;
+  try {
+    localStorage.setItem(LS.rememberSession, remember ? '1' : '0');
+  } catch {
+    // ignore
   }
 
   const button = $<HTMLButtonElement>('auth-submit');
@@ -2779,6 +3063,7 @@ $('auth-form').addEventListener('submit', async (event) => {
   isManualSignIn = true;
 
   try {
+    await applyAuthPersistence(remember);
     const credential = await signInWithPopup(auth, googleProvider);
     setAuthStatus('Memeriksa akun...');
     await activateSession(credential.user, loginRole);
@@ -2786,6 +3071,7 @@ $('auth-form').addEventListener('submit', async (event) => {
   } catch (error) {
     console.error(error);
     try {
+      await clearRememberedSession();
       await signOut(auth);
     } catch {
       // ignore
@@ -2808,6 +3094,7 @@ $('auth-form').addEventListener('submit', async (event) => {
 
 $('logout-btn').addEventListener('click', async () => {
   try {
+    await clearRememberedSession();
     await signOut(auth);
     showAuth();
     loginRole = 'user';
@@ -2838,6 +3125,7 @@ $('profile-edit-modal').addEventListener('click', (e) => {
 $('profile-edit-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (state.user?.role !== 'admin') return toast('Akses administrator diperlukan.', 'error');
+  if (!(await ensureCloudWriteSession())) return;
 
   const form = $('profile-edit-form');
   const userId = form.dataset.userId;
@@ -2925,22 +3213,43 @@ window.addEventListener('popstate', () => {
   toast('Tekan kembali sekali lagi untuk keluar.', 'info', 2400);
 });
 
-const bootstrap = () => {
+const bootstrap = async () => {
   showLoading();
   let initialResolved = false;
+
+  try {
+    await Promise.race([
+      auth.authStateReady(),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
+    ]);
+  } catch (err) {
+    console.warn('authStateReady warning:', err);
+  }
 
   onAuthStateChanged(auth, async (fbUser) => {
     if (isManualSignIn) return;
     try {
-      if (!fbUser) {
-        showAuth();
-      } else if (!state.user || state.user.id !== fbUser.uid) {
-        await activateSession(fbUser, null);
+      if (fbUser) {
+        if (!state.user || state.user.id !== fbUser.uid || !state.unsubMemories) {
+          await activateSession(fbUser, null);
+        }
+      } else {
+        const remembered = await loadRememberedSession();
+        if (remembered) {
+          await activateRememberedLocalSession(remembered);
+        } else {
+          showAuth();
+        }
       }
     } catch (error) {
       console.error('Auth bootstrap error:', error);
-      toast('Gagal memuat sesi: ' + (error instanceof Error ? error.message : String(error)), 'error', 6000);
-      showAuth();
+      const remembered = await loadRememberedSession();
+      if (remembered) {
+        await activateRememberedLocalSession(remembered);
+      } else {
+        toast('Gagal memuat sesi: ' + (error instanceof Error ? error.message : String(error)), 'error', 6000);
+        showAuth();
+      }
     } finally {
       if (!initialResolved) {
         initialResolved = true;

@@ -53,6 +53,79 @@ export async function loadLocalProfile<T>(uid: string): Promise<T | null> {
   }
 }
 
+export async function saveSessionSnapshot<T>(session: T): Promise<void> {
+  try {
+    const idb = await openLocalDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = idb.transaction(STORE_KV, 'readwrite');
+      tx.objectStore(STORE_KV).put(session, 'active_session');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('saveSessionSnapshot failed:', err);
+  }
+}
+
+export async function loadSessionSnapshot<T>(): Promise<T | null> {
+  try {
+    const idb = await openLocalDb();
+    return await new Promise<T | null>((resolve, reject) => {
+      const tx = idb.transaction(STORE_KV, 'readonly');
+      const req = tx.objectStore(STORE_KV).get('active_session');
+      req.onsuccess = () => resolve((req.result as T) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function clearSessionSnapshot(): Promise<void> {
+  try {
+    const idb = await openLocalDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = idb.transaction(STORE_KV, 'readwrite');
+      tx.objectStore(STORE_KV).delete('active_session');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function saveLocalAppData<G, M>(uid: string, galleries: G[], memories: M[]): Promise<void> {
+  try {
+    const idb = await openLocalDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = idb.transaction(STORE_KV, 'readwrite');
+      tx.objectStore(STORE_KV).put({ galleries, memories }, `appdata:${uid}`);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn('saveLocalAppData failed:', err);
+  }
+}
+
+export async function loadLocalAppData<G, M>(
+  uid: string
+): Promise<{ galleries: G[]; memories: M[] } | null> {
+  try {
+    const idb = await openLocalDb();
+    return await new Promise<{ galleries: G[]; memories: M[] } | null>((resolve, reject) => {
+      const tx = idb.transaction(STORE_KV, 'readonly');
+      const req = tx.objectStore(STORE_KV).get(`appdata:${uid}`);
+      req.onsuccess = () =>
+        resolve((req.result as { galleries: G[]; memories: M[] }) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function saveLocalPhotos(memoryId: string, photos: string[]): Promise<void> {
   try {
     const idb = await openLocalDb();

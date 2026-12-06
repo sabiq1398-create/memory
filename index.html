@@ -75,11 +75,18 @@
           </div>
 
           <form id="auth-form">
+            <label class="auth-remember-toggle" for="auth-remember-session">
+              <input id="auth-remember-session" type="checkbox" checked />
+              <span>
+                <strong>Tetap masuk di perangkat ini</strong>
+                <small>Sesi tersimpan otomatis agar tidak perlu login ulang.</small>
+              </span>
+            </label>
             <div id="auth-status" class="auth-status" role="status" aria-live="polite"></div>
             <button id="auth-submit" class="btn-primary auth-submit" type="submit">Masuk dengan Google <span>→</span></button>
           </form>
 
-          <p class="auth-footnote">Akses admin dikelola oleh administrator sistem. Setelah masuk sekali, aplikasi tetap dapat diakses secara offline.</p>
+          <p class="auth-footnote">Akses admin dikelola oleh administrator sistem. Setelah masuk sekali, sesi tetap tersimpan otomatis &amp; dapat diakses secara offline.</p>
         </div>
       </div>
       <span class="auth-copyright">© 2026 NAHLA. Simpan yang berarti.</span>
@@ -244,6 +251,23 @@
               <input id="individual-entry-method" type="hidden" value="manual" />
             </div>
             <div id="individual-manual-fields">
+              <div class="individual-photo-upload">
+                <div class="memory-edit-stage individual-photo-stage">
+                  <img id="individual-photo-preview" class="memory-edit-preview is-placeholder" src="" alt="Pratinjau foto individu" />
+                </div>
+                <div class="memory-edit-photo-tools">
+                  <label class="memory-edit-image-picker" for="individual-image-input">Pilih foto individu <small>(opsional)</small> <span>JPG, PNG, atau WEBP · Maksimal 5 MB</span></label>
+                  <button id="individual-clear-photo" class="btn-secondary hidden" type="button">Gunakan placeholder</button>
+                </div>
+                <input id="individual-image-input" type="file" accept="image/*" hidden />
+                <label class="bg-remove-toggle" for="individual-remove-bg">
+                  <input id="individual-remove-bg" type="checkbox" checked />
+                  <span>
+                    <strong>Hapus background foto otomatis</strong>
+                    <small>Latar foto menjadi transparan dan mengikuti warna tema kartu (Siang / Malam).</small>
+                  </span>
+                </label>
+              </div>
               <label class="form-field" for="individual-name-input"><span>Nama</span>
                 <input id="individual-name-input" type="text" maxlength="150" placeholder="Nama lengkap" />
               </label>
@@ -262,7 +286,6 @@
               <label class="form-field" for="individual-whatsapp-input"><span>WhatsApp <small>(opsional)</small></span>
                 <input id="individual-whatsapp-input" type="tel" maxlength="30" placeholder="Nomor dengan kode negara" />
               </label>
-              <small class="muted">Foto memakai placeholder dan dapat diunggah kemudian lewat Edit.</small>
             </div>
             <div id="individual-import-fields" class="hidden">
               <div class="excel-step-box">
