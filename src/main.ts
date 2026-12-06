@@ -2096,7 +2096,7 @@ const normalizeImportHeader = (value: unknown) =>
 
 const IMPORT_FIELD_ALIASES: Record<keyof ImportRow, string[]> = {
   name: ['nama', 'nama lengkap', 'name'],
-  birth_info: ['tanggal acara', 'ttl', 'tanggal lahir', 'tanggal acara ttl', 'tanggal'],
+  birth_info: ['tanggal lahir', 'ttl', 'tanggal acara', 'tanggal acara ttl', 'tanggal'],
   full_address: ['daerah', 'alamat', 'alamat lengkap', 'daerah alamat', 'address'],
   message: ['caption', 'keterangan', 'pesan', 'catatan', 'message'],
   instagram: ['instagram', 'ig', 'instagram username'],
@@ -2286,8 +2286,8 @@ const downloadExcelTemplate = (triggerBtn?: HTMLButtonElement | null) => {
   if (triggerBtn) triggerBtn.disabled = true;
   try {
     const sheet = XLSX.utils.aoa_to_sheet([
-      ['Nama', 'Tanggal acara / TTL', 'Daerah / Alamat', 'Caption', 'Instagram', 'WhatsApp'],
-      ['Contoh: Ahmad Fauzi', '12 Mei 2024', 'Kec. Sukamaju, Kab. Bandung', 'Alumni angkatan 2020', '@ahmadfauzi', '628123456789'],
+      ['Nama', 'Tanggal lahir', 'Daerah / Alamat', 'Caption', 'Instagram', 'WhatsApp'],
+      ['Contoh: Ahmad Fauzi', '12 Mei 2002', 'Kec. Sukamaju, Kab. Bandung', 'Alumni angkatan 2020', '@ahmadfauzi', '628123456789'],
     ]);
     sheet['!cols'] = [{ wch: 28 }, { wch: 22 }, { wch: 34 }, { wch: 34 }, { wch: 20 }, { wch: 18 }];
     const book = XLSX.utils.book_new();
@@ -2312,8 +2312,8 @@ const downloadExcelTemplate = (triggerBtn?: HTMLButtonElement | null) => {
     console.error(error);
     try {
       const sheet = XLSX.utils.aoa_to_sheet([
-        ['Nama', 'Tanggal acara / TTL', 'Daerah / Alamat', 'Caption', 'Instagram', 'WhatsApp'],
-        ['Contoh: Ahmad Fauzi', '12 Mei 2024', 'Kec. Sukamaju, Kab. Bandung', 'Alumni angkatan 2020', '@ahmadfauzi', '628123456789'],
+        ['Nama', 'Tanggal lahir', 'Daerah / Alamat', 'Caption', 'Instagram', 'WhatsApp'],
+        ['Contoh: Ahmad Fauzi', '12 Mei 2002', 'Kec. Sukamaju, Kab. Bandung', 'Alumni angkatan 2020', '@ahmadfauzi', '628123456789'],
       ]);
       const book = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(book, sheet, 'Data Individu');
