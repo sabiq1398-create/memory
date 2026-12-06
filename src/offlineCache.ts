@@ -280,14 +280,44 @@ function colorDist(
   const dr = r1 - r2;
   const dg = g1 - g2;
   const db = b1 - b2;
-  // Weighted perceptual RGB distance
+  // Weighted perceptual RGB distance (range 0..765)
   return Math.sqrt(2 * dr * dr + 4 * dg * dg + 3 * db * db);
 }
 
+function getChromaVector(r: number, g: number, b: number): [number, number, number] {
+  const avg = (r + g + b) / 3;
+  return [r - avg, g - avg, b - avg];
+}
+
+function chromaDist(
+  r1: number,
+  g1: number,
+  b1: number,
+  r2: number,
+  g2: number,
+  b2: number
+): number {
+  const [cr1, cg1, cb1] = getChromaVector(r1, g1, b1);
+  const [cr2, cg2, cb2] = getChromaVector(r2, g2, b2);
+  const dr = cr1 - cr2;
+  const dg = cg1 - cg2;
+  const db = cb1 - cb2;
+  return Math.sqrt(dr * dr + dg * dg + db * db);
+}
+
+interface BackdropStop {
+  r: number;
+  g: number;
+  b: number;
+  spread: number;
+  chromaSpread: number;
+}
+
 /**
- * Lightweight, 100% offline edge-connected background removal:
- * samples border backdrop colors, flood-fills connected backdrop regions
- * without erasing enclosed subject highlights, and applies soft edge feathering.
+ * Lightweight, 100% offline background-color-only removal:
+ * 1) Clusters upper-perimeter samples so clothing/shoulders at the bottom edge never become background seeds.
+ * 2) Uses both perceptual RGB distance and hue/chroma distance to block leaking into skin, hair, or clothing.
+ * 3) Flood-fills from perimeter backdrop pixels and cleans trapped chromatic studio backdrop pockets.
  */
 export async function removeImageBackground(
   source: File | string,
@@ -315,29 +345,34 @@ export async function removeImageBackground(
     const data = imageData.data;
     const total = width * height;
 
-    // 1. Gather perimeter samples (top, bottom, left, right)
-    const borderSamples: Array<[number, number, number]> = [];
+    // 1. Sample top edge and upper left/right edges (avoid bottom clothes/shoulders)
+    const upperSamples: Array<[number, number, number]> = [];
     let transparentEdgeCount = 0;
     let totalEdgeCount = 0;
-    const samplePixel = (x: number, y: number) => {
+    const pushBorderSample = (x: number, y: number, collectColor: boolean) => {
       const idx = (y * width + x) * 4;
       totalEdgeCount++;
       if (data[idx + 3] < 40) {
         transparentEdgeCount++;
         return;
       }
-      borderSamples.push([data[idx], data[idx + 1], data[idx + 2]]);
+      if (collectColor) {
+        upperSamples.push([data[idx], data[idx + 1], data[idx + 2]]);
+      }
     };
 
-    const stepX = Math.max(1, Math.floor(width / 48));
-    const stepY = Math.max(1, Math.floor(height / 48));
+    const stepX = Math.max(1, Math.floor(width / 60));
+    const stepY = Math.max(1, Math.floor(height / 60));
+    const upperEdgeYLimit = Math.max(2, Math.floor(height * 0.58));
+
     for (let x = 0; x < width; x += stepX) {
-      samplePixel(x, 0);
-      samplePixel(x, height - 1);
+      pushBorderSample(x, 0, true);
+      pushBorderSample(x, height - 1, false);
     }
     for (let y = 0; y < height; y += stepY) {
-      samplePixel(0, y);
-      samplePixel(width - 1, y);
+      const isUpper = y <= upperEdgeYLimit;
+      pushBorderSample(0, y, isUpper);
+      pushBorderSample(width - 1, y, isUpper);
     }
 
     // Already transparent cutout
@@ -345,68 +380,172 @@ export async function removeImageBackground(
       return encodeCanvasWithAlpha(canvas, maxDataUrlLength);
     }
 
-    if (!borderSamples.length) {
+    if (!upperSamples.length) {
       return encodeCanvasWithAlpha(canvas, maxDataUrlLength);
     }
 
-    // Compute median border RGB as primary backdrop seed
-    const rs = borderSamples.map((s) => s[0]).sort((a, b) => a - b);
-    const gs = borderSamples.map((s) => s[1]).sort((a, b) => a - b);
-    const bs = borderSamples.map((s) => s[2]).sort((a, b) => a - b);
-    const mid = Math.floor(borderSamples.length / 2);
-    const seedR = rs[mid];
-    const seedG = gs[mid];
-    const seedB = bs[mid];
+    // 2. Cluster upper-border samples to isolate the true background color(s)
+    interface RawCluster {
+      sumR: number;
+      sumG: number;
+      sumB: number;
+      meanR: number;
+      meanG: number;
+      meanB: number;
+      samples: Array<[number, number, number]>;
+    }
+    const clusters: RawCluster[] = [];
+    const clusterRadius = 42;
+    const clusterChromaRadius = 22;
 
-    // Also capture 4 corner colors to handle gentle lighting gradients across studio backdrops
-    const corners: Array<[number, number, number]> = [
-      [0, 0],
-      [width - 1, 0],
-      [0, height - 1],
-      [width - 1, height - 1],
-    ].map(([cx, cy]) => {
-      const i = (cy * width + cx) * 4;
-      return [data[i], data[i + 1], data[i + 2]];
+    for (const [r, g, b] of upperSamples) {
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      for (let i = 0; i < clusters.length; i++) {
+        const c = clusters[i];
+        const d = colorDist(r, g, b, c.meanR, c.meanG, c.meanB);
+        const cd = chromaDist(r, g, b, c.meanR, c.meanG, c.meanB);
+        if (d <= clusterRadius && cd <= clusterChromaRadius && d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx >= 0) {
+        const c = clusters[bestIdx];
+        c.sumR += r;
+        c.sumG += g;
+        c.sumB += b;
+        c.samples.push([r, g, b]);
+        const n = c.samples.length;
+        c.meanR = c.sumR / n;
+        c.meanG = c.sumG / n;
+        c.meanB = c.sumB / n;
+      } else {
+        clusters.push({
+          sumR: r,
+          sumG: g,
+          sumB: b,
+          meanR: r,
+          meanG: g,
+          meanB: b,
+          samples: [[r, g, b]],
+        });
+      }
+    }
+
+    clusters.sort((a, b) => b.samples.length - a.samples.length);
+    const primary = clusters[0];
+    if (!primary) {
+      return encodeCanvasWithAlpha(canvas, maxDataUrlLength);
+    }
+
+    // Keep primary backdrop cluster + secondary shaded stops of the same backdrop (never unrelated subject colors)
+    const selectedClusters: RawCluster[] = [primary];
+    for (let i = 1; i < clusters.length && selectedClusters.length < 3; i++) {
+      const candidate = clusters[i];
+      const coverage = candidate.samples.length / upperSamples.length;
+      if (coverage < 0.1) continue;
+      const dToPrimary = colorDist(
+        candidate.meanR,
+        candidate.meanG,
+        candidate.meanB,
+        primary.meanR,
+        primary.meanG,
+        primary.meanB
+      );
+      const cdToPrimary = chromaDist(
+        candidate.meanR,
+        candidate.meanG,
+        candidate.meanB,
+        primary.meanR,
+        primary.meanG,
+        primary.meanB
+      );
+      if (dToPrimary <= 115 && cdToPrimary <= 28) {
+        selectedClusters.push(candidate);
+      }
+    }
+
+    const backdropStops: BackdropStop[] = selectedClusters.map((c) => {
+      const dists = c.samples
+        .map(([r, g, b]) => colorDist(r, g, b, c.meanR, c.meanG, c.meanB))
+        .sort((a, b) => a - b);
+      const chromaDists = c.samples
+        .map(([r, g, b]) => chromaDist(r, g, b, c.meanR, c.meanG, c.meanB))
+        .sort((a, b) => a - b);
+      const p85Idx = Math.min(c.samples.length - 1, Math.floor(c.samples.length * 0.85));
+      return {
+        r: Math.round(c.meanR),
+        g: Math.round(c.meanG),
+        b: Math.round(c.meanB),
+        spread: dists[p85Idx] ?? 10,
+        chromaSpread: chromaDists[p85Idx] ?? 6,
+      };
     });
 
-    const minRefDist = (r: number, g: number, b: number) => {
-      let best = colorDist(r, g, b, seedR, seedG, seedB);
-      for (let c = 0; c < corners.length; c++) {
-        const d = colorDist(r, g, b, corners[c][0], corners[c][1], corners[c][2]);
-        if (d < best) best = d;
+    const primaryStop = backdropStops[0];
+    const [pcR, pcG, pcB] = getChromaVector(primaryStop.r, primaryStop.g, primaryStop.b);
+    const primaryChromaMagnitude = Math.sqrt(pcR * pcR + pcG * pcG + pcB * pcB);
+    const isChromaticBackdrop = primaryChromaMagnitude >= 26;
+
+    const maxSpread = Math.max(...backdropStops.map((s) => s.spread));
+    const maxChromaSpread = Math.max(...backdropStops.map((s) => s.chromaSpread));
+
+    const maxColorDist = Math.min(82, Math.max(40, maxSpread * 2.0 + 26));
+    const maxChromaDist = isChromaticBackdrop
+      ? Math.min(40, Math.max(22, maxChromaSpread * 1.7 + 16))
+      : Math.min(28, Math.max(17, maxChromaSpread * 1.5 + 13));
+    const stepMaxDist = Math.min(28, Math.max(18, maxSpread * 1.2 + 14));
+
+    const matchBackdrop = (r: number, g: number, b: number) => {
+      let bestColorDist = Infinity;
+      let bestChromaDist = Infinity;
+      let bestStop = primaryStop;
+
+      for (let s = 0; s < backdropStops.length; s++) {
+        const stop = backdropStops[s];
+        const d = colorDist(r, g, b, stop.r, stop.g, stop.b);
+        const cd = chromaDist(r, g, b, stop.r, stop.g, stop.b);
+        if (d < bestColorDist) {
+          bestColorDist = d;
+          bestChromaDist = cd;
+          bestStop = stop;
+        }
       }
-      return best;
+
+      return { d: bestColorDist, cd: bestChromaDist, stop: bestStop };
     };
 
-    // Estimate backdrop variance along edges to adapt tolerance automatically
-    const edgeDists = borderSamples.map(([r, g, b]) => minRefDist(r, g, b)).sort((a, b) => a - b);
-    const p75EdgeDist = edgeDists[Math.min(edgeDists.length - 1, Math.floor(edgeDists.length * 0.75))];
-    const globalMaxDist = Math.min(145, Math.max(76, p75EdgeDist * 2.15 + 48));
-    const stepMaxDist = 36;
-
-    // 2. Flood-fill from all perimeter pixels
+    // 3. Edge-connected flood-fill strictly seeded from perimeter pixels matching the backdrop color
     const bgMask = new Uint8Array(total);
     const queue = new Int32Array(total);
     let qHead = 0;
     let qTail = 0;
 
-    const tryEnqueueSeed = (x: number, y: number) => {
+    const tryEnqueueSeed = (x: number, y: number, strictRatio: number) => {
       const pos = y * width + x;
       if (bgMask[pos]) return;
       const i = pos * 4;
-      if (data[i + 3] < 40 || minRefDist(data[i], data[i + 1], data[i + 2]) <= globalMaxDist) {
+      if (data[i + 3] < 40) {
+        bgMask[pos] = 1;
+        queue[qTail++] = pos;
+        return;
+      }
+      const match = matchBackdrop(data[i], data[i + 1], data[i + 2]);
+      if (match.d <= maxColorDist * strictRatio && match.cd <= maxChromaDist * strictRatio) {
         bgMask[pos] = 1;
         queue[qTail++] = pos;
       }
     };
 
     for (let x = 0; x < width; x++) {
-      tryEnqueueSeed(x, 0);
-      tryEnqueueSeed(x, height - 1);
+      tryEnqueueSeed(x, 0, 0.95);
+      tryEnqueueSeed(x, height - 1, 0.8);
     }
     for (let y = 1; y < height - 1; y++) {
-      tryEnqueueSeed(0, y);
-      tryEnqueueSeed(width - 1, y);
+      const ratio = y <= upperEdgeYLimit ? 0.95 : 0.82;
+      tryEnqueueSeed(0, y, ratio);
+      tryEnqueueSeed(width - 1, y, ratio);
     }
 
     const dx = [1, -1, 0, 0];
@@ -437,15 +576,44 @@ export async function removeImageBackground(
         const ng = data[ni + 1];
         const nb = data[ni + 2];
         const dNeighbor = colorDist(cr, cg, cb, nr, ng, nb);
-        const dRef = minRefDist(nr, ng, nb);
-        if (dNeighbor <= stepMaxDist && dRef <= globalMaxDist) {
+        if (dNeighbor > stepMaxDist) continue;
+        const match = matchBackdrop(nr, ng, nb);
+        if (match.d <= maxColorDist && match.cd <= maxChromaDist) {
           bgMask[nPos] = 1;
           queue[qTail++] = nPos;
         }
       }
     }
 
-    // 3. Apply transparency + 2px soft alpha feathering & backdrop color decontamination
+    // 4. For chromatic studio backdrops (e.g. blue/red/green pas foto), clean trapped pockets around head/arms
+    if (isChromaticBackdrop) {
+      const tightColorDist = maxColorDist * 0.48;
+      const tightChromaDist = maxChromaDist * 0.48;
+      for (let pos = 0; pos < total; pos++) {
+        if (bgMask[pos]) continue;
+        const x = pos % width;
+        const y = (pos - x) / width;
+        const inLowerCenter = y > height * 0.7 && x > width * 0.22 && x < width * 0.78;
+        if (inLowerCenter) continue;
+        const i = pos * 4;
+        if (data[i + 3] < 40) continue;
+        const match = matchBackdrop(data[i], data[i + 1], data[i + 2]);
+        if (match.d <= tightColorDist && match.cd <= tightChromaDist) {
+          bgMask[pos] = 1;
+        }
+      }
+    }
+
+    // Safety guard: never erase almost the entire subject if background detection matched too broadly
+    let removedCount = 0;
+    for (let pos = 0; pos < total; pos++) {
+      if (bgMask[pos]) removedCount++;
+    }
+    if (removedCount / total > 0.94) {
+      return encodeCanvasWithAlpha(canvas, maxDataUrlLength);
+    }
+
+    // 5. Apply transparency + gentle 1px edge feathering & backdrop fringe decontamination
     const isBoundary = new Uint8Array(total);
     for (let pos = 0; pos < total; pos++) {
       if (bgMask[pos]) {
@@ -470,15 +638,17 @@ export async function removeImageBackground(
       const r = data[i];
       const g = data[i + 1];
       const b = data[i + 2];
-      const dRef = minRefDist(r, g, b);
-      if (dRef < globalMaxDist * 1.15) {
-        const factor = Math.max(0.18, Math.min(1, (dRef - globalMaxDist * 0.45) / (globalMaxDist * 0.7)));
+      const match = matchBackdrop(r, g, b);
+      if (match.d < maxColorDist * 1.2 && match.cd < maxChromaDist * 1.3) {
+        const factor = Math.max(
+          0.32,
+          Math.min(1, (match.d - maxColorDist * 0.48) / (maxColorDist * 0.72))
+        );
         data[i + 3] = Math.round(data[i + 3] * factor);
-        // Gentle fringe pull away from backdrop seed to prevent light/dark halo
-        const mix = (1 - factor) * 0.35;
-        data[i] = Math.max(0, Math.min(255, Math.round((r - seedR * mix) / (1 - mix))));
-        data[i + 1] = Math.max(0, Math.min(255, Math.round((g - seedG * mix) / (1 - mix))));
-        data[i + 2] = Math.max(0, Math.min(255, Math.round((b - seedB * mix) / (1 - mix))));
+        const mix = (1 - factor) * 0.32;
+        data[i] = Math.max(0, Math.min(255, Math.round((r - match.stop.r * mix) / (1 - mix))));
+        data[i + 1] = Math.max(0, Math.min(255, Math.round((g - match.stop.g * mix) / (1 - mix))));
+        data[i + 2] = Math.max(0, Math.min(255, Math.round((b - match.stop.b * mix) / (1 - mix))));
       }
     }
 

@@ -18,6 +18,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import * as XLSX from 'xlsx';
+import { registerSW } from 'virtual:pwa-register';
 import {
   applyAuthPersistence,
   auth,
@@ -185,105 +186,204 @@ const toIsoString = (val: unknown): string => {
 const generateDocId = (): string => crypto.randomUUID().replace(/-/g, '');
 
 // =========================================
-// SERVICE WORKER & APP UPDATES
+// SERVICE WORKER, PWA INSTALL & APP UPDATES
 // =========================================
-const APP_UPDATE_FILES = ['./index.html', './manifest.json'];
-let serviceWorkerRegistration: ServiceWorkerRegistration | null = null;
-let waitingServiceWorker: ServiceWorker | null = null;
-let appShellFingerprint: string | null = null;
-let checkingForAppUpdate = false;
-let reloadAfterControllerChange = false;
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+let updateServiceWorker: ((reloadPage?: boolean) => Promise<void>) | null = null;
+let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
 
 const showAppUpdate = () => $('app-update-banner')?.classList.remove('hidden');
 
-const getAppFileFingerprint = async (path: string, cacheBuster: number) => {
-  const url = `${path}?memori-update-check=${cacheBuster}`;
-  const response = await fetch(url, { method: 'HEAD', cache: 'no-store' });
-  if (!response.ok) throw new Error(`Gagal memeriksa ${path}: HTTP ${response.status}`);
-
-  const etag = response.headers.get('etag');
-  const lastModified = response.headers.get('last-modified');
-  if (etag || lastModified) {
-    return `${path}:${etag || ''}:${lastModified || ''}:${response.headers.get('content-length') || ''}`;
-  }
-
-  const contentResponse = await fetch(url, { cache: 'no-store' });
-  if (!contentResponse.ok) throw new Error(`Gagal membaca ${path}: HTTP ${contentResponse.status}`);
-  const content = await contentResponse.arrayBuffer();
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', content));
-  return `${path}:${[...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+const syncOfflineIndicator = () => {
+  const indicator = document.getElementById('offline-indicator');
+  if (!indicator) return;
+  indicator.classList.toggle('hidden', navigator.onLine);
 };
 
-const checkForAppUpdate = async () => {
-  if (checkingForAppUpdate || !navigator.onLine) return;
-  checkingForAppUpdate = true;
+const cleanupLegacyServiceWorker = async () => {
+  if (!('serviceWorker' in navigator)) return;
   try {
-    const cacheBuster = Date.now();
-    const fingerprints = await Promise.all(
-      APP_UPDATE_FILES.map((path) => getAppFileFingerprint(path, cacheBuster))
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(
+      registrations
+        .filter((reg) => {
+          const url = reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || '';
+          return url.endsWith('/service-worker.js');
+        })
+        .map((reg) => reg.unregister())
     );
-    const latestFingerprint = fingerprints.join('\n');
-    if (appShellFingerprint === null) {
-      appShellFingerprint = latestFingerprint;
-    } else if (latestFingerprint !== appShellFingerprint) {
-      showAppUpdate();
-    }
-    if (serviceWorkerRegistration) await serviceWorkerRegistration.update();
   } catch (error) {
-    console.warn('Application update check failed:', error);
-  } finally {
-    checkingForAppUpdate = false;
+    console.warn('Legacy service worker cleanup warning:', error);
   }
-};
-
-const activateWaitingServiceWorker = () => {
-  waitingServiceWorker = serviceWorkerRegistration?.waiting || waitingServiceWorker;
-  if (!waitingServiceWorker) return false;
-  const button = $<HTMLButtonElement>('update-app-btn');
-  button.disabled = true;
-  button.textContent = 'Memuat versi baru...';
-  reloadAfterControllerChange = true;
-  waitingServiceWorker.postMessage({ type: 'SKIP_WAITING' });
-  window.setTimeout(() => {
-    if (reloadAfterControllerChange) window.location.reload();
-  }, 10_000);
-  return true;
 };
 
 const setupAppUpdates = async () => {
-  $('update-app-btn')?.addEventListener('click', () => {
-    if (!activateWaitingServiceWorker()) window.location.reload();
+  $('update-app-btn')?.addEventListener('click', async () => {
+    const button = $<HTMLButtonElement>('update-app-btn');
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Memuat versi baru...';
+    }
+    if (updateServiceWorker) {
+      try {
+        await updateServiceWorker(true);
+        return;
+      } catch (error) {
+        console.warn('Service worker update failed:', error);
+      }
+    }
+    window.location.reload();
   });
 
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloadAfterControllerChange) window.location.reload();
-    });
-    try {
-      serviceWorkerRegistration = await navigator.serviceWorker.register('./service-worker.js');
-      if (serviceWorkerRegistration.waiting) {
-        waitingServiceWorker = serviceWorkerRegistration.waiting;
-        showAppUpdate();
-      }
-      serviceWorkerRegistration.addEventListener('updatefound', () => {
-        const installing = serviceWorkerRegistration?.installing;
-        if (!installing) return;
-        installing.addEventListener('statechange', () => {
-          if (installing.state === 'installed' && serviceWorkerRegistration?.waiting) {
-            waitingServiceWorker = serviceWorkerRegistration.waiting;
-            showAppUpdate();
-          }
-        });
-      });
-    } catch (error) {
+  await cleanupLegacyServiceWorker();
+
+  updateServiceWorker = registerSW({
+    immediate: true,
+    onNeedRefresh() {
+      showAppUpdate();
+    },
+    onRegisteredSW(_swUrl, registration) {
+      if (!registration) return;
+      const checkUpdate = () => {
+        if (navigator.onLine) {
+          registration.update().catch((err) => console.warn('SW update check warning:', err));
+        }
+      };
+      window.addEventListener('focus', checkUpdate);
+      window.addEventListener('online', checkUpdate);
+      window.setInterval(checkUpdate, 5 * 60 * 1000);
+    },
+    onRegisterError(error) {
       console.warn('Service worker registration failed:', error);
-    }
+    },
+  });
+};
+
+const isStandaloneMode = () =>
+  window.matchMedia('(display-mode: standalone)').matches ||
+  (window.navigator as Navigator & { standalone?: boolean }).standalone === true ||
+  document.referrer.includes('android-app://');
+
+const renderInstallGuideSteps = () => {
+  const stepsEl = document.getElementById('pwa-install-steps');
+  if (!stepsEl) return;
+
+  const ua = navigator.userAgent || '';
+  const isIos = /iphone|ipad|ipod/i.test(ua);
+  const isInApp = /wv|fban|fbav|instagram|line|whatsapp|micromessenger/i.test(ua);
+  const isEmbedded = window.self !== window.top;
+
+  if (isInApp) {
+    stepsEl.innerHTML =
+      '<p>Link sedang dibuka di browser bawaan aplikasi (WhatsApp/Instagram), sehingga pemasangan aplikasi dibatasi.</p>' +
+      '<ol>' +
+      '<li>Ketuk ikon menu <strong>⋮</strong> atau <strong>Bagikan</strong> di pojok browser.</li>' +
+      '<li>Pilih <strong>Buka di Chrome</strong> (Android) atau <strong>Buka di Safari</strong> (iPhone/iPad).</li>' +
+      '<li>Setelah terbuka di Chrome/Safari, tekan tombol <strong>Pasang App</strong> lagi.</li>' +
+      '</ol>';
+    return;
   }
 
-  window.addEventListener('focus', checkForAppUpdate);
-  window.addEventListener('online', checkForAppUpdate);
-  window.setInterval(checkForAppUpdate, 5 * 60 * 1000);
-  checkForAppUpdate();
+  if (isEmbedded) {
+    stepsEl.innerHTML =
+      '<p>Halaman ini sedang tampil di dalam bingkai pratinjau. Browser HP/Desktop hanya mengizinkan instalasi langsung dari tab utama.</p>' +
+      '<ol>' +
+      '<li>Buka tautan aplikasi ini langsung di tab baru <strong>Google Chrome</strong> (Android/Desktop) atau <strong>Safari</strong> (iPhone/iPad).</li>' +
+      '<li>Lalu ketuk tombol <strong>Pasang App</strong> di kanan atas atau menu browser <strong>Tambahkan ke Layar Utama</strong>.</li>' +
+      '</ol>';
+    return;
+  }
+
+  if (isIos) {
+    stepsEl.innerHTML =
+      '<p>Ikuti langkah berikut di <strong>Safari</strong> untuk memasang NAHLA ke layar utama iPhone/iPad:</p>' +
+      '<ol>' +
+      '<li>Ketuk ikon <strong>Bagikan (Share)</strong> di bagian bawah/atas layar Safari.</li>' +
+      '<li>Gulir ke bawah lalu pilih <strong>Tambahkan ke Layar Utama (Add to Home Screen)</strong>.</li>' +
+      '<li>Ketuk <strong>Tambah (Add)</strong> di pojok kanan atas.</li>' +
+      '</ol>';
+    return;
+  }
+
+  stepsEl.innerHTML =
+    '<p>Jika dialog instalasi otomatis belum muncul di Chrome/Edge, pasang secara manual dalam 3 langkah:</p>' +
+    '<ol>' +
+    '<li>Ketuk ikon menu <strong>⋮</strong> di pojok kanan atas browser.</li>' +
+    '<li>Pilih <strong>Instal aplikasi</strong> atau <strong>Tambahkan ke layar utama</strong>.</li>' +
+    '<li>Konfirmasi dengan menekan <strong>Instal / Tambahkan</strong>.</li>' +
+    '</ol>';
+};
+
+const initPWAInstall = () => {
+  const buttons = [
+    document.getElementById('pwa-install-btn-auth'),
+    document.getElementById('pwa-install-btn-nav'),
+  ].filter((btn): btn is HTMLButtonElement => Boolean(btn));
+
+  const installModal = document.getElementById('pwa-install-modal');
+  const closeModal = () => installModal?.classList.add('hidden');
+
+  const setInstallButtonsVisible = (visible: boolean) => {
+    buttons.forEach((btn) => btn.classList.toggle('hidden', !visible));
+  };
+
+  if (isStandaloneMode()) {
+    setInstallButtonsVisible(false);
+    return;
+  }
+
+  setInstallButtonsVisible(true);
+
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event as BeforeInstallPromptEvent;
+    if (!isStandaloneMode()) {
+      setInstallButtonsVisible(true);
+    }
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    setInstallButtonsVisible(false);
+    closeModal();
+    toast('NAHLA berhasil dipasang ke perangkatmu!', 'success', 4000);
+  });
+
+  window.matchMedia?.('(display-mode: standalone)')?.addEventListener?.('change', (e) => {
+    if (e.matches) {
+      setInstallButtonsVisible(false);
+      closeModal();
+    }
+  });
+
+  const handleInstallClick = async () => {
+    if (deferredInstallPrompt) {
+      try {
+        await deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        if (choice.outcome === 'accepted') {
+          setInstallButtonsVisible(false);
+        }
+        return;
+      } catch (err) {
+        console.warn('Native PWA prompt error:', err);
+      }
+    }
+    renderInstallGuideSteps();
+    installModal?.classList.remove('hidden');
+  };
+
+  buttons.forEach((btn) => btn.addEventListener('click', handleInstallClick));
+  document.getElementById('pwa-install-close')?.addEventListener('click', closeModal);
+  document.getElementById('pwa-install-dismiss')?.addEventListener('click', closeModal);
+  installModal?.addEventListener('click', (event) => {
+    if (event.target === installModal) closeModal();
+  });
 };
 
 // =========================================
@@ -443,6 +543,7 @@ const imgWithFallback = (src: string | null | undefined, alt = '') => {
 // =========================================
 window.addEventListener('offline', () => {
   state.isOffline = true;
+  syncOfflineIndicator();
   if (state.user) {
     toast('Offline: data tetap tersedia secara lokal dan perubahan akan sinkron saat online.', 'info', 4500);
   }
@@ -450,6 +551,7 @@ window.addEventListener('offline', () => {
 
 window.addEventListener('online', async () => {
   state.isOffline = false;
+  syncOfflineIndicator();
   if (!state.user || !auth.currentUser) return;
   try {
     await syncPendingWrites();
@@ -3322,5 +3424,7 @@ const initTheme = () => {
 };
 
 initTheme();
+syncOfflineIndicator();
+initPWAInstall();
 setupAppUpdates();
 bootstrap();

@@ -174,17 +174,39 @@ img { display: block; max-width: 100%; }
 .theme-toggle:hover { transform: translateY(-1px); border-color: var(--green); color: var(--green); }
 .theme-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .theme-icon { font-size: 13px; line-height: 1; }
-.theme-toggle-floating {
+.auth-floating-actions {
   position: fixed; top: 18px; right: 20px; z-index: 30;
+  display: flex; align-items: center; gap: 8px;
 }
+.pwa-install-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 38px; padding: 7px 13px;
+  border: 1px solid rgba(255, 255, 255, .28); outline: 1px solid var(--glass-outline);
+  border-radius: 999px;
+  background: var(--primary-grad); color: #fff;
+  box-shadow: var(--glass-inset), 0 6px 16px rgba(45, 90, 72, .22);
+  font-size: 11px; font-weight: 700; cursor: pointer;
+  transition: transform .18s ease, filter .18s ease, box-shadow .18s ease;
+}
+.pwa-install-btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
+.pwa-install-btn:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 html.dark .theme-toggle {
   color: #e6efe8;
   border-color: rgba(216, 238, 232, .18);
 }
-.lamp-gate:not(.is-lit) .theme-toggle-floating {
+html.dark .pwa-install-btn {
+  color: #071410;
+  border-color: rgba(216, 238, 232, .24);
+}
+.lamp-gate:not(.is-lit) .auth-floating-actions .theme-toggle {
   background: linear-gradient(135deg, rgba(25, 42, 36, .68), rgba(29, 38, 52, .68));
   border-color: rgba(246, 207, 141, .3);
   color: #f3dfb9;
+}
+.lamp-gate:not(.is-lit) .auth-floating-actions .pwa-install-btn {
+  background: linear-gradient(135deg, rgba(246, 207, 141, .92), rgba(219, 173, 98, .92));
+  border-color: rgba(255, 238, 200, .4);
+  color: #1c241f;
 }
 
 /* Loading */
@@ -1042,6 +1064,44 @@ html.dark .memory-edit-preview.is-cutout { filter: drop-shadow(0 14px 24px rgba(
 .btn-remove-bg-now:hover { color: var(--badge-admin-ink); filter: brightness(1.05); }
 .btn-remove-bg-now:disabled { opacity: .65; cursor: wait; }
 
+.pwa-install-modal-content { width: min(100%, 440px); }
+.pwa-install-header {
+  display: flex; align-items: center; gap: 14px; margin-bottom: 16px;
+}
+.pwa-install-logo {
+  flex: 0 0 56px; width: 56px; height: 56px; border-radius: 14px;
+  border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  object-fit: cover;
+}
+.pwa-install-header h3 { margin: 4px 0 0; font: 700 19px "Manrope", sans-serif; }
+.pwa-install-steps {
+  display: grid; gap: 10px; margin-bottom: 18px; padding: 14px 15px;
+  border-radius: 14px; border: 1px solid var(--line);
+  background: var(--glass-bg-subtle); color: var(--ink-soft);
+  font-size: 12px; line-height: 1.55;
+}
+.pwa-install-steps p { margin: 0; color: var(--muted); }
+.pwa-install-steps ol {
+  margin: 0; padding-left: 18px; display: grid; gap: 7px;
+}
+.pwa-install-steps strong { color: var(--ink); }
+.pwa-install-dismiss { width: 100%; justify-content: center; }
+
+.offline-indicator {
+  position: fixed; left: 24px; bottom: 24px; z-index: 1750;
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 14px; border-radius: 999px;
+  border: 1px solid var(--glass-border); outline: 1px solid var(--glass-outline);
+  background: var(--modal-bg); color: var(--ink-soft);
+  box-shadow: var(--glass-inset), var(--glass-shadow);
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  font-size: 11px; font-weight: 600;
+}
+.offline-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #e09145; box-shadow: 0 0 0 3px rgba(224, 145, 69, .24);
+}
+
 .app-update-banner {
   position: fixed; right: 24px; bottom: 24px; z-index: 1800;
   display: flex; align-items: center; gap: 20px; max-width: min(520px, calc(100vw - 32px));
@@ -1125,6 +1185,8 @@ html.dark .toast.success { color: #071410; font-weight: 600; }
   .brand-mark { width: 32px; height: 32px; }
   .brand-word { height: 14px; }
   .nav-right { gap: 8px; }
+  .auth-floating-actions { top: 14px; right: 14px; gap: 6px; }
+  .pwa-install-btn { min-height: 36px; padding: 6px 11px; }
   .theme-toggle { min-height: 36px; padding: 6px 10px; }
   .theme-toggle .theme-label { display: none; }
   .nav-profile { max-width: 38px; }
@@ -1165,11 +1227,14 @@ html.dark .toast.success { color: #071410; font-weight: 600; }
   .upload-card { padding: 15px; }
   .entry-method-btn { font-size: 11px; padding: 8px 9px; }
   .btn-template-download { width: 100%; }
+  .offline-indicator { left: 16px; bottom: 16px; font-size: 10px; padding: 8px 12px; }
   .app-update-banner { right: 16px; bottom: 16px; left: 16px; justify-content: space-between; gap: 10px; max-width: none; padding: 12px; }
   .app-update-copy span { max-width: 200px; font-size: 10px; }
   .app-update-banner button { padding: 9px 10px; font-size: 10px; }
 }
 @media (max-width: 620px) {
+  .pwa-install-btn .pwa-install-label { display: none; }
+  .pwa-install-btn { min-width: 36px; padding: 6px 10px; }
   .gallery { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .memory-card { grid-template-columns: 104px minmax(0, 1fr); min-height: 136px; }
   .memory-card-body { padding: 12px 12px 10px; }

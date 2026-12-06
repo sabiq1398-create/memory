@@ -4,17 +4,21 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#eef2ee" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="NAHLA" />
   <title>NAHLA — ruang untuk cerita</title>
-  <meta name="description" content="Album foto berbasis web dengan autentikasi Supabase, role pengguna dan administrator, pengelolaan memori, serta dukungan PWA." />
+  <meta name="description" content="Simpan foto dan cerita berhargamu, lalu temukan kembali kapan saja." />
   <meta property="og:title" content="NAHLA — ruang untuk cerita" />
-  <meta property="og:description" content="Album foto berbasis web dengan autentikasi Supabase, role pengguna dan administrator, pengelolaan memori, serta dukungan PWA." />
-  <link rel="manifest" href="manifest.json" />
-  <link rel="icon" href="assets/nahla-icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="assets/nahla-icon-180.png" />
+  <meta property="og:description" content="Simpan foto dan cerita berhargamu, lalu temukan kembali kapan saja." />
+  <link rel="icon" href="/assets/nahla-icon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/assets/nahla-icon-192.png" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/nahla-icon-180.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="/style.css" />
   <script>
     (function () {
       try {
@@ -38,10 +42,16 @@
   </div>
 
   <section id="auth-section" class="auth-shell hidden">
-    <button id="theme-toggle-auth" class="theme-toggle theme-toggle-floating" type="button" aria-label="Ganti tema siang atau malam" title="Tema Siang / Malam">
-      <span class="theme-icon" aria-hidden="true">☀</span>
-      <span class="theme-label">Siang</span>
-    </button>
+    <div class="auth-floating-actions">
+      <button id="pwa-install-btn-auth" class="pwa-install-btn hidden" type="button" aria-label="Pasang aplikasi NAHLA di HP atau desktop" title="Pasang sebagai Aplikasi">
+        <span aria-hidden="true">↓</span>
+        <span>Pasang App</span>
+      </button>
+      <button id="theme-toggle-auth" class="theme-toggle" type="button" aria-label="Ganti tema siang atau malam" title="Tema Siang / Malam">
+        <span class="theme-icon" aria-hidden="true">☀</span>
+        <span class="theme-label">Siang</span>
+      </button>
+    </div>
     <div class="auth-aside">
       <a class="brand brand-light" href="#" aria-label="Nahla">
         <img class="brand-mark" src="assets/nahla-mark.png" width="126" height="125" alt="" />
@@ -145,6 +155,10 @@
         <img class="brand-word" src="assets/nahla-word.png" width="114" height="28" alt="" />
       </a>
       <div class="nav-right">
+        <button id="pwa-install-btn-nav" class="pwa-install-btn hidden" type="button" aria-label="Pasang aplikasi NAHLA di HP atau desktop" title="Pasang sebagai Aplikasi">
+          <span aria-hidden="true">↓</span>
+          <span class="pwa-install-label">Pasang App</span>
+        </button>
         <button id="theme-toggle-nav" class="theme-toggle" type="button" aria-label="Ganti tema siang atau malam" title="Tema Siang / Malam">
           <span class="theme-icon" aria-hidden="true">☀</span>
           <span class="theme-label">Siang</span>
@@ -490,6 +504,24 @@
       <div id="memory-edit-status" class="status" role="status" aria-live="polite"></div>
       <button id="memory-edit-save" class="btn-primary" type="submit">Simpan perubahan <span>→</span></button>
     </form>
+  </div>
+  <div id="pwa-install-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pwa-install-title">
+    <div class="modal-content pwa-install-modal-content">
+      <button class="modal-close" id="pwa-install-close" type="button" aria-label="Tutup">&times;</button>
+      <div class="pwa-install-header">
+        <img class="pwa-install-logo" src="/assets/nahla-icon-180.png" width="56" height="56" alt="Logo NAHLA" />
+        <div>
+          <span class="eyebrow">APLIKASI WEB (PWA)</span>
+          <h3 id="pwa-install-title">Pasang NAHLA di HP</h3>
+        </div>
+      </div>
+      <div id="pwa-install-steps" class="pwa-install-steps"></div>
+      <button id="pwa-install-dismiss" class="btn-secondary pwa-install-dismiss" type="button">Mengerti</button>
+    </div>
+  </div>
+  <div id="offline-indicator" class="offline-indicator hidden" role="status" aria-live="polite">
+    <span class="offline-dot" aria-hidden="true"></span>
+    <span>Mode Offline — Data lokal aktif</span>
   </div>
   <aside id="app-update-banner" class="app-update-banner hidden" role="status" aria-live="polite">
     <div class="app-update-copy">
