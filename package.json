@@ -1,0 +1,16 @@
+{
+  "name": "nahla",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NAHLA — ruang untuk cerita. Album foto berbasis web dengan autentikasi Supabase.",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js && node --check app.js && node --check service-worker.js",
+    "lint": "node --check server.js && node --check app.js && node --check service-worker.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}

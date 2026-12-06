@@ -1,0 +1,5 @@
+{
+  "name": "NAHLA — ruang untuk cerita",
+  "description": "Album foto berbasis web dengan autentikasi Supabase, role pengguna dan administrator, pengelolaan memori, serta dukungan PWA.",
+  "requestFramePermissions": []
+}
